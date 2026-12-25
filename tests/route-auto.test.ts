@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { classifyPromptForTier } from '../src/router/index.ts';
+import { GroupCircuitBreaker } from '../src/circuit-breaker/index.ts';
+import { classifyPromptForTier, DynamicRouter, planLoadDecomposition } from '../src/router/index.ts';
+import { RoutingConfigStore } from '../src/config/index.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const CLI_ENTRY = path.join(REPO_ROOT, 'bin', 'the-core.ts');
@@ -206,4 +210,253 @@ test('classifyPromptForTier bumps Vietnamese detailed planning prompts to medium
 
   assert.equal(classifyPromptForTier('xin chào').recommendedTier, 'fast');
   assert.equal(classifyPromptForTier('status').recommendedTier, 'fast');
+});
+
+test('classifyPromptForTier & planLoadDecomposition handle cross-repo VI/unaccented VI orchestration and phased splitting', () => {
+  const crossRepoVi = classifyPromptForTier(
+    'rà lại 4 repo liên quan tới core và Assistant, thêm description, tối ưu ui, ux, slash (/) khi tương tác trong discord. Tối ưu quy trình phân bậc tải, tối ưu quy trình chọn model, tối ưu quy trình chia bậc tải',
+  );
+  assert.equal(crossRepoVi.recommendedTier, 'high');
+  assert.equal(crossRepoVi.loadLevel, 'NANG');
+  assert.equal(crossRepoVi.category, 'architecture_orchestration');
+  assert.ok(crossRepoVi.dimensions.scopeBreadth > 0);
+
+  const unaccentedVi = classifyPromptForTier(
+    'ra lai 4 repo va toi uu quy trinh phan bac tai, chon model, chia bac tai',
+  );
+  assert.equal(unaccentedVi.recommendedTier, 'high');
+  assert.equal(unaccentedVi.loadLevel, 'NANG');
+
+  const splitPlan = planLoadDecomposition(
+    'rà lại 4 repo liên quan tới core và Assistant, tối ưu quy trình phân bậc tải và chia bậc tải',
+    crossRepoVi,
+  );
+  assert.equal(splitPlan.shouldDecompose, true);
+  assert.equal(splitPlan.strategy, 'recon_plan_implement');
+  assert.equal(splitPlan.coordinatorTier, 'high');
+  assert.equal(splitPlan.workerTier, 'medium');
+  assert.equal(splitPlan.phases.length, 3);
+  assert.equal(splitPlan.phases[0]?.tier, 'fast');
+  assert.equal(splitPlan.phases[1]?.tier, 'high');
+  assert.equal(splitPlan.phases[2]?.tier, 'medium');
+
+  const targetedEdit = classifyPromptForTier('thêm description vào package.json');
+  assert.equal(targetedEdit.recommendedTier, 'low');
+  assert.equal(targetedEdit.loadLevel, 'NHE');
+  const singlePlan = planLoadDecomposition('thêm description vào package.json', targetedEdit);
+  assert.equal(singlePlan.shouldDecompose, false);
+  assert.equal(singlePlan.strategy, 'single_pass');
+
+  const decomposeCli = runCli(
+    ['route', 'decompose', '--stdin', '--json'],
+    'Thiết kế kiến trúc router mới cho token sk-secret-xyz987654321 và viết test trong tests/router.test.ts',
+  );
+  assert.equal(decomposeCli.status, 0, decomposeCli.stderr || decomposeCli.stdout);
+  assert.ok(!decomposeCli.stdout.includes('sk-secret-xyz987654321'));
+  const decPayload = JSON.parse(decomposeCli.stdout) as {
+    ok: boolean;
+    mode: string;
+    decomposition: { shouldDecompose: boolean; strategy: string; workerTier: string };
+  };
+  assert.equal(decPayload.ok, true);
+  assert.equal(decPayload.mode, 'decompose');
+  assert.equal(decPayload.decomposition.shouldDecompose, true);
+});
+
+test('DynamicRouter supports intra-group model failover, capability filtering, and fallbackCandidates chain', () => {
+  const store = new RoutingConfigStore({ configPath: EXAMPLE_CONFIG });
+  try {
+    const router = new DynamicRouter({ configStore: store });
+
+    // 1. Primary route includes ordered fallbackCandidates starting with secondary model in same group
+    const primaryHigh = router.route({ tier: 'high' });
+    assert.equal(primaryHigh.groupId, 'heavy-high');
+    assert.equal(primaryHigh.modelId, 'heavy-high');
+    assert.ok(Array.isArray(primaryHigh.fallbackCandidates));
+    assert.equal(primaryHigh.fallbackCandidates![0]?.groupId, 'heavy-high');
+    assert.equal(primaryHigh.fallbackCandidates![0]?.modelId, 'heavy-medium');
+
+    // 2. Intra-group failover when primary model is excluded (e.g. Neon bucket exhausted -> Carbon in same group)
+    const modelFailover = router.route({
+      tier: 'high',
+      excludeModels: ['heavy-high'],
+    });
+    assert.equal(modelFailover.groupId, 'heavy-high');
+    assert.equal(modelFailover.modelId, 'heavy-medium');
+    assert.equal(modelFailover.isModelFallback, true);
+    assert.equal(modelFailover.isCrossTierFallback, false);
+
+    // 3. Capability filtering: fast tier with requiredCapabilities=['code'] prefers code-capable light-low over text-only fast-low
+    const codeCapFast = router.route({
+      tier: 'fast',
+      requiredCapabilities: ['code'],
+    });
+    assert.equal(codeCapFast.groupId, 'light-low');
+    assert.equal(codeCapFast.capabilityMatched, true);
+  } finally {
+    store.close();
+  }
+});
+
+test('Regression: breaker probe preservation, dryRun, capabilityMode, undeclared capabilities, preferredModel/provider, and EN "them"', () => {
+  // 1. English "them" must not false-trigger imperativeVerbs
+  const enThem = classifyPromptForTier('what are them');
+  assert.equal(enThem.dimensions.imperativeVerbs, 0);
+  assert.equal(enThem.recommendedTier, 'fast');
+  const viThem = classifyPromptForTier('them lenh kiem tra quota');
+  assert.ok(viThem.dimensions.imperativeVerbs > 0);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-router-reg-'));
+  const customConfigPath = path.join(tmpDir, 'routing.json');
+  fs.writeFileSync(
+    customConfigPath,
+    JSON.stringify({
+      schemaVersion: 3,
+      groups: {
+        'grp-a': {
+          provider: 'prov-a',
+          models: ['model-a1'],
+          defaultModel: 'model-a1',
+          priority: 1,
+          enabled: true,
+        },
+        'grp-b': {
+          provider: 'prov-b',
+          models: ['model-b1', 'model-b2'],
+          defaultModel: 'model-b1',
+          priority: 2,
+          capabilities: ['code', 'reasoning'],
+          enabled: true,
+        },
+        'grp-extra': {
+          provider: 'prov-extra',
+          models: ['model-extra-1'],
+          defaultModel: 'model-extra-1',
+          priority: 5,
+          capabilities: ['reasoning', 'code'],
+          enabled: true,
+        },
+      },
+      tiers: {
+        high: { groups: ['grp-a'], fallbackTiers: ['medium'] },
+        medium: { groups: ['grp-b'], fallbackTiers: [] },
+        low: { groups: ['grp-b'], fallbackTiers: [] },
+        fast: { groups: ['grp-extra'], fallbackTiers: [] },
+      },
+      breaker: {
+        rateLimitThreshold: 1,
+        rateLimitCooldownMs: 1000,
+        rateLimitMaxCooldownMs: 4000,
+        quotaCooldownMs: 5000,
+        halfOpenMaxProbes: 1,
+      },
+    }),
+  );
+
+  const store = new RoutingConfigStore({ configPath: customConfigPath });
+  let now = 10_000;
+  const breaker = new GroupCircuitBreaker({
+    policy: store.getConfig().breaker,
+    nowFn: () => now,
+  });
+
+  try {
+    const router = new DynamicRouter({ configStore: store, breaker });
+
+    // 2. Non-winner HALF_OPEN probe must NOT be consumed when primary group wins
+    breaker.recordQuotaExhausted('grp-b', 'quota hit', 1000);
+    now += 1500; // grp-b cooldown elapsed -> eligible for HALF_OPEN probe
+    assert.equal(breaker.getState('grp-b').state, 'HALF_OPEN');
+
+    for (let i = 0; i < 3; i++) {
+      const r = router.route({ tier: 'high' });
+      assert.equal(r.groupId, 'grp-a');
+      assert.equal(r.isProbe, false);
+    }
+    assert.equal(breaker.getState('grp-b').probeInFlight, false);
+    assert.equal(breaker.peekCanExecute('grp-b').allowed, true);
+
+    // 3. dryRun must NOT consume winner HALF_OPEN probe
+    breaker.recordQuotaExhausted('grp-a', 'quota hit', 1000);
+    now += 1500;
+    const preview = router.route({ tier: 'high', dryRun: true });
+    assert.equal(preview.groupId, 'grp-a');
+    assert.equal(preview.isProbe, true);
+    const actualProbe = breaker.canExecute('grp-a');
+    assert.equal(actualProbe.allowed, true);
+    assert.equal(actualProbe.state, 'HALF_OPEN');
+    breaker.recordSuccess('grp-a');
+
+    // 4. Undeclared capabilities do NOT match; tier_first vs capability_first across tiers
+    const tierFirst = router.route({
+      tier: 'high',
+      requiredCapabilities: ['reasoning'],
+      capabilityMode: 'tier_first',
+    });
+    assert.equal(tierFirst.groupId, 'grp-a');
+    assert.equal(tierFirst.capabilityMatched, false);
+
+    const capFirst = router.route({
+      tier: 'high',
+      requiredCapabilities: ['reasoning'],
+      capabilityMode: 'capability_first',
+    });
+    assert.equal(capFirst.groupId, 'grp-b');
+    assert.equal(capFirst.capabilityMatched, true);
+    assert.equal(capFirst.isProbe, true);
+    breaker.recordSuccess('grp-b');
+
+    // 5. preferredModel boosts group containing it; preferredProvider finds groups outside tierChain
+    const byModel = router.route({ tier: 'high', preferredModel: 'model-b2' });
+    assert.equal(byModel.groupId, 'grp-b');
+    assert.equal(byModel.modelId, 'model-b2');
+
+    const byProvider = router.route({ tier: 'high', preferredProvider: 'prov-extra' });
+    assert.equal(byProvider.groupId, 'grp-extra');
+    assert.equal(byProvider.provider, 'prov-extra');
+    assert.equal(byProvider.isCrossTierFallback, true);
+
+    // 6. CLI route auto does NOT auto-infer capabilities under tier_first, DOES under capability_first
+    const cliTierFirst = runCli(
+      ['route', 'auto', '--prompt', 'Audit security architecture trade-offs', '--config', customConfigPath, '--json'],
+    );
+    assert.equal(cliTierFirst.status, 0, cliTierFirst.stderr || cliTierFirst.stdout);
+    const parsedTf = JSON.parse(cliTierFirst.stdout) as { groupId: string; capabilityMatched?: boolean };
+    assert.equal(parsedTf.groupId, 'grp-a');
+    assert.equal(parsedTf.capabilityMatched, undefined);
+
+    const cliCapFirst = runCli(
+      [
+        'route',
+        'auto',
+        '--prompt',
+        'Audit security architecture trade-offs',
+        '--config',
+        customConfigPath,
+        '--capability-mode',
+        'capability_first',
+        '--json',
+      ],
+    );
+    assert.equal(cliCapFirst.status, 0, cliCapFirst.stderr || cliCapFirst.stdout);
+    const parsedCf = JSON.parse(cliCapFirst.stdout) as { groupId: string; capabilityMatched?: boolean };
+    assert.equal(parsedCf.groupId, 'grp-b');
+    assert.equal(parsedCf.capabilityMatched, true);
+
+    // 7. CLI --dry-run preserves HALF_OPEN probe in sqlite breaker DB
+    const dbFile = path.join(tmpDir, 'breaker.sqlite');
+    const fileBreaker = new GroupCircuitBreaker({ dbPath: dbFile, policy: store.getConfig().breaker });
+    fileBreaker.recordQuotaExhausted('grp-a', 'hit', 1);
+    fileBreaker.close();
+
+    const dryCli = runCli(
+      ['route', 'high', '--config', customConfigPath, '--breaker-db', dbFile, '--dry-run', '--json'],
+    );
+    assert.equal(dryCli.status, 0, dryCli.stderr || dryCli.stdout);
+    assert.equal(JSON.parse(dryCli.stdout).groupId, 'grp-a');
+  } finally {
+    breaker.close();
+    store.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

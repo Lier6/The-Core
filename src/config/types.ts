@@ -50,11 +50,19 @@ export interface SkillsPolicyConfig {
   allowedDirs?: readonly string[];
 }
 
+export const CAPABILITY_MODES = ['tier_first', 'capability_first'] as const;
+export type CapabilityMode = (typeof CAPABILITY_MODES)[number];
+
+export interface RoutingPolicyConfig {
+  capabilityMode?: CapabilityMode;
+}
+
 export interface RoutingConfig {
   schemaVersion: number;
   groups: Record<string, ModelGroupConfig>;
   tiers: Record<TierName, TierRouteConfig>;
   breaker: BreakerPolicyConfig;
+  routing?: RoutingPolicyConfig;
   skills?: SkillsPolicyConfig;
 }
 

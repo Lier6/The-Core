@@ -1,6 +1,6 @@
 {
   "name": "the-core",
-  "description": "the Core — zero-dependency Node.js 24 self-learning memory, dynamic model router, circuit breaker, and skill-candidate JSON CLI",
+  "description": "the Core — zero-dependency Node.js 24 self-learning memory, 16-dimension load-tier classifier, dynamic model router, circuit breaker, and load-decomposition JSON CLI",
   "version": "1.0.0",
   "license": "MIT",
   "type": "module",

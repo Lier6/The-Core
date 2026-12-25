@@ -1,6 +1,7 @@
 export {
   ConfigValidationError,
   DEFAULT_BREAKER_POLICY,
+  DEFAULT_CAPABILITY_MODE,
   getActiveGroupModels,
   getDefaultLocalRoutingConfigPath,
   getDefaultRoutingConfigPath,
@@ -14,16 +15,19 @@ export {
   type RoutingConfigStoreOptions,
 } from './loader.ts';
 export {
+  CAPABILITY_MODES,
   LOAD_TIERS,
   REASONING_LEVELS,
   TIER_NAMES,
   type BreakerPolicyConfig,
+  type CapabilityMode,
   type LoadTier,
   type ModelGroupConfig,
   type ModelProfileConfig,
   type ReasoningLevel,
   type ReloadResult,
   type RoutingConfig,
+  type RoutingPolicyConfig,
   type SkillsPolicyConfig,
   type TierName,
   type TierRouteConfig,

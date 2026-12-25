@@ -3,11 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { GroupCircuitBreaker } from '../src/circuit-breaker/index.ts';
 import {
+  CAPABILITY_MODES,
   ConfigValidationError,
+  DEFAULT_CAPABILITY_MODE,
   loadRoutingConfigFile,
   resolveDefaultConfigPath,
   RoutingConfigStore,
   TIER_NAMES,
+  type CapabilityMode,
   type TierName,
 } from '../src/config/index.ts';
 import { buildInsight, runSelfcheck } from '../src/diagnostics/index.ts';
@@ -16,8 +19,10 @@ import { inspectMemoryDriftReadOnly, MemoryStore } from '../src/memory/index.ts'
 import {
   classifyPromptForTier,
   DynamicRouter,
+  planLoadDecomposition,
   RouterExhaustedError,
   type AutoRouteClassification,
+  type LoadDecompositionPlan,
 } from '../src/router/index.ts';
 import {
   isSensitivePath,
@@ -98,8 +103,9 @@ function printHelp(): void {
 
 Usage:
   node bin/the-core.ts config validate [--config <path>] [--json]
-  node bin/the-core.ts route <fast|low|medium|high> [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--json]
-  node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--json]
+  node bin/the-core.ts route <fast|low|medium|high> [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--provider <p>] [--model <m>] [--profile <id>] [--dry-run] [--json]
+  node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--provider <p>] [--model <m>] [--profile <id>] [--dry-run] [--json]
+  node bin/the-core.ts route decompose (--prompt <text> | --stdin) [--json]
   node bin/the-core.ts memory add --title <title> --content <text> [--tags a,b] [--verified] [--root <dir>] [--json]
   node bin/the-core.ts memory search <query> [--root <dir>] [--limit <n>] [--include-archived|--include-history] [--compact] [--max-chars <n>] [--json]
   node bin/the-core.ts memory rebuild [--root <dir>] [--json]
@@ -384,14 +390,57 @@ function cmdConfig(args: string[]): number {
 function cmdRoute(args: string[]): number {
   const tierRaw = args[0];
   const isAuto = tierRaw === 'auto';
-  if (!tierRaw || (!isAuto && !(TIER_NAMES as readonly string[]).includes(tierRaw))) {
+  const isDecompose = tierRaw === 'decompose';
+  if (!tierRaw || (!isAuto && !isDecompose && !(TIER_NAMES as readonly string[]).includes(tierRaw))) {
     throw new CliUsageError(
-      `Usage: node bin/the-core.ts route <${TIER_NAMES.join('|')}|auto> [--prompt <text> | --stdin] [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--json]`,
+      `Usage: node bin/the-core.ts route <${TIER_NAMES.join('|')}|auto|decompose> [--prompt <text> | --stdin] [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--provider <p>] [--model <m>] [--profile <id>] [--dry-run] [--json]`,
     );
   }
   const rest = args.slice(1);
+  const asJson = rest.includes('--json');
+
+  if (isDecompose) {
+    const promptFlag = getFlagValue(rest, '--prompt');
+    const useStdin = rest.includes('--stdin');
+    if (promptFlag !== undefined && useStdin) {
+      throw new CliUsageError('route decompose accepts either --prompt or --stdin, not both.');
+    }
+    if (promptFlag === undefined && !useStdin) {
+      throw new CliUsageError(
+        'Usage: node bin/the-core.ts route decompose (--prompt <text> | --stdin) [--json]',
+      );
+    }
+    const rawPrompt = useStdin ? fs.readFileSync(0, 'utf8') : promptFlag!;
+    if (!rawPrompt.trim()) {
+      throw new CliUsageError('route decompose prompt must be non-empty.');
+    }
+    const classification = classifyPromptForTier(rawPrompt);
+    const decomposition = planLoadDecomposition(rawPrompt, classification);
+    if (asJson) {
+      console.log(
+        JSON.stringify(
+          redactDiagnosticUnknown({
+            ok: true,
+            mode: 'decompose',
+            classification,
+            decomposition,
+          }),
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(
+        `load=${decomposition.loadLevel} strategy=${decomposition.strategy} shouldDecompose=${decomposition.shouldDecompose} coordinatorTier=${decomposition.coordinatorTier} workerTier=${decomposition.workerTier} phases=${decomposition.phases.map((p) => `${p.id}:${p.tier}`).join('->')}`,
+      );
+      console.log(`note=${decomposition.quotaOptimizationNote}`);
+    }
+    return 0;
+  }
+
   let tier: TierName;
   let classification: AutoRouteClassification | undefined;
+  let decomposition: LoadDecompositionPlan | undefined;
   if (isAuto) {
     const promptFlag = getFlagValue(rest, '--prompt');
     const useStdin = rest.includes('--stdin');
@@ -400,7 +449,7 @@ function cmdRoute(args: string[]): number {
     }
     if (promptFlag === undefined && !useStdin) {
       throw new CliUsageError(
-        'Usage: node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--json]',
+        'Usage: node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--provider <p>] [--model <m>] [--profile <id>] [--json]',
       );
     }
     const rawPrompt = useStdin ? fs.readFileSync(0, 'utf8') : promptFlag!;
@@ -408,6 +457,7 @@ function cmdRoute(args: string[]): number {
       throw new CliUsageError('route auto prompt must be non-empty.');
     }
     classification = classifyPromptForTier(rawPrompt);
+    decomposition = planLoadDecomposition(rawPrompt, classification);
     tier = classification.recommendedTier;
   } else {
     tier = tierRaw as TierName;
@@ -415,7 +465,26 @@ function cmdRoute(args: string[]): number {
   const configPath = getFlagValue(rest, '--config') ?? resolveDefaultConfigPath();
   const breakerDbRaw = getFlagValue(rest, '--breaker-db');
   const excludeGroups = getRepeatedCsvFlagValues(rest, '--exclude-groups');
-  const asJson = rest.includes('--json');
+  const excludeModels = getRepeatedCsvFlagValues(rest, '--exclude-models');
+  const explicitCapabilities = getRepeatedCsvFlagValues(rest, '--capabilities');
+  const capabilityModeFlagRaw = getFlagValue(rest, '--capability-mode');
+  const capabilityModeEnvRaw = process.env.THE_CORE_CAPABILITY_MODE?.trim() || undefined;
+  const parseCapabilityMode = (raw: string | undefined, source: string): CapabilityMode | undefined => {
+    if (raw === undefined) return undefined;
+    const normalized = raw.trim().toLowerCase();
+    if (!(CAPABILITY_MODES as readonly string[]).includes(normalized)) {
+      throw new CliUsageError(
+        `Invalid ${source} "${raw}". Expected one of: ${CAPABILITY_MODES.join(', ')}.`,
+      );
+    }
+    return normalized as CapabilityMode;
+  };
+  const cliCapabilityMode = parseCapabilityMode(capabilityModeFlagRaw, '--capability-mode');
+  const envCapabilityMode = parseCapabilityMode(capabilityModeEnvRaw, 'THE_CORE_CAPABILITY_MODE');
+  const dryRun = rest.includes('--dry-run');
+  const preferredProvider = getFlagValue(rest, '--provider');
+  const preferredModel = getFlagValue(rest, '--model');
+  const profile = getFlagValue(rest, '--profile');
 
   const store = new RoutingConfigStore({ configPath });
   let breaker: GroupCircuitBreaker | undefined;
@@ -427,6 +496,18 @@ function cmdRoute(args: string[]): number {
   } = { mode: 'memory', degraded: false };
 
   try {
+    const effectiveCapabilityMode: CapabilityMode =
+      cliCapabilityMode ?? envCapabilityMode ?? store.getConfig().routing?.capabilityMode ?? DEFAULT_CAPABILITY_MODE;
+    const inferredCapabilities =
+      explicitCapabilities.length > 0
+        ? explicitCapabilities
+        : effectiveCapabilityMode === 'capability_first'
+          ? classification?.taskKind === 'reasoning_arch'
+            ? ['reasoning']
+            : classification?.taskKind === 'code_agent' || classification?.taskKind === 'code_edit'
+              ? ['code']
+              : []
+          : [];
     const policy = store.getConfig().breaker;
     if (breakerDbRaw !== undefined) {
       if (breakerDbRaw === ':memory:') {
@@ -488,14 +569,21 @@ function cmdRoute(args: string[]): number {
     });
     const decision = router.route({
       tier,
+      ...(preferredModel ? { preferredModel } : {}),
+      ...(preferredProvider ? { preferredProvider } : {}),
+      ...(profile ? { profile } : {}),
+      ...(inferredCapabilities.length > 0 ? { requiredCapabilities: inferredCapabilities } : {}),
+      capabilityMode: effectiveCapabilityMode,
+      ...(dryRun ? { dryRun: true } : {}),
       ...(excludeGroups.length > 0 ? { excludeGroups } : {}),
+      ...(excludeModels.length > 0 ? { excludeModels } : {}),
     });
     if (asJson) {
       console.log(
         JSON.stringify(
           redactDiagnosticUnknown({
             ok: true,
-            ...(isAuto ? { mode: 'auto', classification } : {}),
+            ...(isAuto ? { mode: 'auto', classification, decomposition } : {}),
             ...decision,
             breakerPersistence,
           }),
@@ -506,7 +594,7 @@ function cmdRoute(args: string[]): number {
     } else {
       if (isAuto && classification) {
         console.log(
-          `auto=true recommendedTier=${classification.recommendedTier} score=${classification.score} confidence=${classification.confidence} taskKind=${classification.taskKind}`,
+          `auto=true recommendedTier=${classification.recommendedTier} loadLevel=${classification.loadLevel} score=${classification.score} confidence=${classification.confidence} taskKind=${classification.taskKind} category=${classification.category}${decomposition ? ` strategy=${decomposition.strategy}` : ''}`,
         );
       }
       const excludedSuffix =

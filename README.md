@@ -7,6 +7,18 @@
 - CLI entrypoint: `bin/the-core.ts` (package: `the-core`)
 - Companion orchestrator: **the Assistant** (`bin/the-assistant.ts`, package: `the-assistant`)
 
+## Quick Setup & Routing Options
+
+Configure capability priority in `config/routing.local.json` (`routing.capabilityMode`), env var `THE_CORE_CAPABILITY_MODE`, or per-command CLI flags:
+
+| Option | Values | Behavior |
+| --- | --- | --- |
+| `capabilityMode` (`THE_CORE_CAPABILITY_MODE`, `--capability-mode`) | `tier_first` *(default)* | Keeps tier order (`tIdx`) ahead of capabilities; applies capability filtering only when `--capabilities` is explicit (no auto-inference in `route auto`). |
+| | `capability_first` | Prioritizes capability-matching groups ahead of tier order and auto-infers `reasoning`/`code` in `route auto`. |
+| `--dry-run` | boolean flag | Previews routing decisions without consuming `HALF_OPEN` circuit-breaker probes. |
+
+> When paired with **the Assistant**, both **pinned-model policy** and **capability mode** can be set in `.env` at install time or toggled live in Discord via `/setting`.
+
 ## Self-Learning & Knowledge Engineering Highlights
 
 **the Core** turns everyday debugging and repository exploration into durable, auditable knowledge without pulling in external frameworks or databases:
@@ -16,7 +28,7 @@
 - **Explicit Lesson Lifecycle:** Entries transition cleanly across `active`, `archived`, `superseded`, and `promoted_to_skill` — never silently hard-deleted.
 - **Skill Candidate Pipeline:** Groups verified active lessons into draft `SKILL.md` candidates (`skills propose`), tracks review status (`pending` / `approved` / `rejected`), and enforces strict path/symlink/secret permission gates.
 - **Hot-Repo Radar Extraction:** Scans configured open-source topics read-only, sanitizes untrusted README content against prompt injection and secret leaks, and emits structured learning candidates.
-- **2-Tier Dynamic Routing & 3-State Circuit Breaker:** Maps abstract load tiers (`fast` / `low` / `medium` / `high`) to neutral model groups via atomic fail-safe hot-reloadable JSON config, with persistent `CLOSED -> OPEN -> HALF_OPEN` breaking separating short `429` rate limits from long `quota_exhausted` cooldowns.
+- **16-Dimension Load Routing, Capability Failover & Phased Splitting:** Classifies EN/VI prompts across 16 deterministic dimensions (`loadLevel: NHE | VUA | NANG`, `category`), maps tiers (`fast` / `low` / `medium` / `high`) to neutral model groups with intra-group backup failover (`excludeModels`, `requiredCapabilities`, `fallbackCandidates`), plans 0-token `Architect -> Worker` load decomposition (`route decompose`), and protects accounts via a persistent `CLOSED -> OPEN -> HALF_OPEN` breaker separating short `429` rate limits from long `quota_exhausted` cooldowns.
 
 ## Pros & Cons of the `the Core` + `the Assistant` Combo
 
@@ -51,7 +63,7 @@ No background daemon, chat bot, cron scheduler, or HTTP proxy/gateway lives insi
 
 - **`src/config/`** — Schema & validator for 2-tier dynamic routing (`fast`, `low`, `medium`, `high` → configured model groups) with **atomic fail-safe hot-reload** (`RoutingConfigStore`). Zero hardcoded model names in logic.
 - **`src/circuit-breaker/`** — Persistent 3-state machine (`CLOSED` → `OPEN` → `HALF_OPEN`) per model group, separating `429 rate-limit` cooldowns from long `quota_exhausted` lockouts via `node:sqlite`.
-- **`src/router/`** — `DynamicRouter` resolving abstract tiers (`fast | low | medium | high`), hot-reloading config, and falling back across healthy groups or tiers when a breaker opens.
+- **`src/router/`** — `DynamicRouter` resolving abstract tiers (`fast | low | medium | high`), 16-dimension EN/VI `classifyPromptTier` (`NHE`/`VUA`/`NANG`), capability & intra-group backup model selection (`requiredCapabilities`, `excludeModels`, `fallbackCandidates`), and 0-token phased load decomposition (`planLoadDecomposition`).
 - **`src/memory/`** — Markdown SSOT lessons (`data/memory/<id>.md`) + rebuildable `node:sqlite` FTS5 (BM25) index with safe escaping, SQL `LIKE` fallback, and importance scoring (`0..1`).
 - **`src/skill-loader/`** — Zero-dependency `SKILL.md` / `AGENTS.md` scanner with **fail-closed permission gate** (blocks sensitive paths, escaping symlinks, read errors, and secret leaks; explicit roots via `config/routing.local.json` `skills.allowedDirs` or `THE_CORE_SKILL_ALLOWED_DIRS`).
 - **`src/handoff/`** — Compact context handoff builder (Git state, routing decision, memory hits, skills) for direct CLI consumption via `handoff --json`.
@@ -66,7 +78,9 @@ No background daemon, chat bot, cron scheduler, or HTTP proxy/gateway lives insi
 
 ```bash
 node bin/the-core.ts config validate --json
-node bin/the-core.ts route high [--breaker-db <path>] --json
+node bin/the-core.ts route high [--breaker-db <path>] [--capabilities a,b] [--capability-mode tier_first|capability_first] [--exclude-models m1,m2] [--dry-run] --json
+node bin/the-core.ts route auto --prompt "..." [--capabilities a,b] [--capability-mode tier_first|capability_first] [--exclude-models m1,m2] [--dry-run] --json
+node bin/the-core.ts route decompose --prompt "..." --json
 node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
 node bin/the-core.ts memory search "stream-json" [--include-archived|--include-history] [--compact] [--max-chars <n>] --json
 node bin/the-core.ts memory rebuild --json

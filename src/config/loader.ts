@@ -7,16 +7,19 @@ import {
   SafetyError,
 } from '../safety/guard.ts';
 import {
+  CAPABILITY_MODES,
   LOAD_TIERS,
   REASONING_LEVELS,
   TIER_NAMES,
   type BreakerPolicyConfig,
+  type CapabilityMode,
   type LoadTier,
   type ModelGroupConfig,
   type ModelProfileConfig,
   type ReasoningLevel,
   type ReloadResult,
   type RoutingConfig,
+  type RoutingPolicyConfig,
   type SkillsPolicyConfig,
   type TierName,
   type TierRouteConfig,
@@ -24,6 +27,8 @@ import {
 } from './types.ts';
 
 export const ROUTING_SCHEMA_VERSION = 3;
+
+export const DEFAULT_CAPABILITY_MODE: CapabilityMode = 'tier_first';
 
 export const DEFAULT_BREAKER_POLICY: BreakerPolicyConfig = {
   rateLimitThreshold: 2,
@@ -34,6 +39,7 @@ export const DEFAULT_BREAKER_POLICY: BreakerPolicyConfig = {
 };
 
 const TIER_NAME_SET = new Set<string>(TIER_NAMES);
+const CAPABILITY_MODE_SET = new Set<string>(CAPABILITY_MODES);
 const LOAD_TIER_SET = new Set<string>(LOAD_TIERS);
 const REASONING_LEVEL_SET = new Set<string>(REASONING_LEVELS);
 const ENV_VAR_NAME_RE = /^[A-Z][A-Z0-9_]*$/;
@@ -578,6 +584,26 @@ export function validateRoutingConfig(raw: unknown): ValidationResult<RoutingCon
     errors.push('breaker.rateLimitMaxCooldownMs must be >= breaker.rateLimitCooldownMs.');
   }
 
+  let routing: RoutingPolicyConfig | undefined;
+  if (raw.routing !== undefined) {
+    if (!isPlainObject(raw.routing)) {
+      errors.push('routing must be an object when provided.');
+    } else {
+      const parsedRouting: RoutingPolicyConfig = {};
+      if (raw.routing.capabilityMode !== undefined) {
+        if (
+          typeof raw.routing.capabilityMode !== 'string' ||
+          !CAPABILITY_MODE_SET.has(raw.routing.capabilityMode.trim())
+        ) {
+          errors.push(`routing.capabilityMode must be one of ${CAPABILITY_MODES.join(', ')}.`);
+        } else {
+          parsedRouting.capabilityMode = raw.routing.capabilityMode.trim() as CapabilityMode;
+        }
+      }
+      routing = parsedRouting;
+    }
+  }
+
   let skills: SkillsPolicyConfig | undefined;
   if (raw.skills !== undefined) {
     if (!isPlainObject(raw.skills)) {
@@ -629,6 +655,7 @@ export function validateRoutingConfig(raw: unknown): ValidationResult<RoutingCon
       groups,
       tiers,
       breaker,
+      ...(routing ? { routing } : {}),
       ...(skills ? { skills } : {}),
     },
   };
