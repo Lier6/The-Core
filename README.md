@@ -1,0 +1,92 @@
+[Tiếng Việt](./README.vi.md) | **English**
+
+# the Core
+
+**the Core** is a zero-dependency Node.js 24 (`node:sqlite`, native TypeScript strip-types, **0 npm dependencies**) local JSON CLI core for **self-learning engineering memory**, **dynamic model routing**, **quota/429 circuit breaking**, **skill-candidate curation**, and **fail-closed safety checks**. It stands alone as a pure CLI library or pairs with **the Assistant** (`bin/the-assistant.ts`) in a two-repository MIT-licensed stack.
+
+- CLI entrypoint: `bin/the-core.ts` (package: `the-core`)
+- Companion orchestrator: **the Assistant** (`bin/the-assistant.ts`, package: `the-assistant`)
+
+## Self-Learning & Knowledge Engineering Highlights
+
+**the Core** turns everyday debugging and repository exploration into durable, auditable knowledge without pulling in external frameworks or databases:
+
+- **Markdown SSOT + Rebuildable FTS5 Search:** Lessons are saved as plain Markdown files (`data/memory/<id>.md`) with importance scores and indexed into `node:sqlite` FTS5 (BM25) with safe query escaping and SQL `LIKE` fallback. The SQLite index is 100% rebuildable from Markdown.
+- **Explicit Lesson Lifecycle:** Entries transition cleanly across `active`, `archived`, `superseded`, and `promoted_to_skill` — never silently hard-deleted.
+- **Skill Candidate Pipeline:** Groups verified active lessons into draft `SKILL.md` candidates (`skills propose`), tracks review status (`pending` / `approved` / `rejected`), and enforces strict path/symlink/secret permission gates.
+- **Hot-Repo Radar Extraction:** Scans configured open-source topics read-only, sanitizes untrusted README content against prompt injection and secret leaks, and emits structured learning candidates.
+- **2-Tier Dynamic Routing & 3-State Circuit Breaker:** Maps abstract load tiers (`fast` / `low` / `medium` / `high`) to neutral model groups via atomic fail-safe hot-reloadable JSON config, with persistent `CLOSED -> OPEN -> HALF_OPEN` breaking separating short `429` rate limits from long `quota_exhausted` cooldowns.
+
+## Pros & Cons of the `the Core` + `the Assistant` Combo
+
+### Strengths (Pros)
+- **Zero npm dependencies on Node.js >=24:** Pure native runtime (`node:sqlite`, TS strip-types) keeps the attack surface minimal and runs comfortably on modest Linux servers, homelabs, or VPS hosts.
+- **Compounding self-learning loop:** Combines Markdown lessons, FTS5 BM25 retrieval, human-approved dynamic skills, and dual-sandbox hot-repo radar into a repeatable engineering workflow.
+- **Usable standalone or paired:** **the Core** contains zero background daemon, chat bot, cron, or HTTP proxy/gateway code — adopt it by itself inside any terminal/editor workflow or connect it to **the Assistant** for outbound-only Discord HITL orchestration.
+- **Fail-closed safety & quota protection:** Blocks `.env`/secret mutations, escaping symlinks, and leaks by default; isolates transient `429` spikes from account-level quota exhaustion.
+- **Strict 2-repo boundary:** Clean MIT separation where **the Assistant** consumes **the Core** solely via CLI `--json`.
+
+### Trade-offs (Cons)
+- **No desktop visual diff GUI:** When paired with **the Assistant**, code reviews happen via Discord threads, `/worktree action:inspect`, or your terminal rather than an embedded desktop editor.
+- **Requires Node.js >=24 & user-provided CLIs:** **the Core** ships no LLM SDK or hosted inference; full automated execution requires external CLIs (`agy`, optional `claude`/`codex`) and your own subscriptions/API keys, with periodic smoke checks when upstream flags evolve.
+- **Setup overhead for remote orchestration:** Running **the Core** standalone is instant, while enabling **the Assistant** remotely requires a Discord bot/guild, allowlisted user IDs, and systemd/env hardening.
+- **Single-operator / small-team focus:** Built on local Markdown + SQLite rather than multi-tenant cloud services or visual no-code pipelines.
+- **Memory hygiene requires curation:** Keeping cross-project recall clean relies on accurate tagging and periodic `archive` / `supersede` maintenance.
+
+## 3-Layer Boundary
+
+```mermaid
+flowchart LR
+    U["IDE / Terminal / Operator"] --> C["the Core (bin/the-core.ts — JSON CLI)"]
+    A["the Assistant (bin/the-assistant.ts — optional)"] -->|"CLI --json (no internal imports)"| C
+    C --> M["data/memory/*.md + node:sqlite FTS5"]
+    C --> B["Dynamic Router + Circuit Breaker"]
+    C --> S["Skill Loader + Candidates + Radar"]
+```
+
+No background daemon, chat bot, cron scheduler, or HTTP proxy/gateway lives inside `src/` or `bin/`.
+
+## 8 Core Modules (`src/`)
+
+- **`src/config/`** — Schema & validator for 2-tier dynamic routing (`fast`, `low`, `medium`, `high` → configured model groups) with **atomic fail-safe hot-reload** (`RoutingConfigStore`). Zero hardcoded model names in logic.
+- **`src/circuit-breaker/`** — Persistent 3-state machine (`CLOSED` → `OPEN` → `HALF_OPEN`) per model group, separating `429 rate-limit` cooldowns from long `quota_exhausted` lockouts via `node:sqlite`.
+- **`src/router/`** — `DynamicRouter` resolving abstract tiers (`fast | low | medium | high`), hot-reloading config, and falling back across healthy groups or tiers when a breaker opens.
+- **`src/memory/`** — Markdown SSOT lessons (`data/memory/<id>.md`) + rebuildable `node:sqlite` FTS5 (BM25) index with safe escaping, SQL `LIKE` fallback, and importance scoring (`0..1`).
+- **`src/skill-loader/`** — Zero-dependency `SKILL.md` / `AGENTS.md` scanner with **fail-closed permission gate** (blocks sensitive paths, escaping symlinks, read errors, and secret leaks; explicit roots via `config/routing.local.json` `skills.allowedDirs` or `THE_CORE_SKILL_ALLOWED_DIRS`).
+- **`src/handoff/`** — Compact context handoff builder (Git state, routing decision, memory hits, skills) for direct CLI consumption via `handoff --json`.
+- **`src/diagnostics/`** — Read-only `selfcheck` (config, memory drift, skill gate, legacy checks) and `insight` (memory, skill, and optional breaker/event telemetry summary).
+- **`src/safety/`** — Blocks overwriting `.env`, `.env.*`, and `*.env` (allows only `*.env.example/sample/template`), enforces path boundaries, and redacts secrets/tokens/`USER_HOME` paths in outputs.
+
+## Example Config
+
+- `config/routing.example.json`: defines neutral load tiers (`heavy-high`, `heavy-medium`, `light-low`, `fast-low`) mapped across `loadTier` (`fast`/`light`/`heavy`) × `reasoning` (`low`/`medium`/`high`), separate tier primaries (`sharedPrimaryTiers: []`), `disabled` flags, plus disabled scaffolds for `claude` and `codex` (no SDK/HTTP drivers included). Put local overrides in `config/routing.local.json` (gitignored).
+
+## Quick CLI Reference
+
+```bash
+node bin/the-core.ts config validate --json
+node bin/the-core.ts route high [--breaker-db <path>] --json
+node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
+node bin/the-core.ts memory search "stream-json" [--include-archived|--include-history] [--compact] [--max-chars <n>] --json
+node bin/the-core.ts memory rebuild --json
+node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
+node bin/the-core.ts learning archive <id> [--root <dir>] --json
+node bin/the-core.ts learning supersede <id> [--by <replacement-id>] [--root <dir>] --json
+node bin/the-core.ts learning promote <id> --skill <slug> [--root <dir>] --json
+node bin/the-core.ts learning sync --check --json
+node bin/the-core.ts skills list --json
+node bin/the-core.ts skills debug-info --json
+node bin/the-core.ts skills propose [--tag <tag>] [--lesson <id1,id2>] [--dry-run] [--include-content] --json
+node bin/the-core.ts skills candidates [--status <pending|approved|rejected|all>] [--include-content] --json
+node bin/the-core.ts skills approve <slug> [--by <actor>] [--installed-path <path>] --json
+node bin/the-core.ts skills reject <slug> [--by <actor>] [--note <text>] --json
+node bin/the-core.ts handoff --tier medium [--query "..."] [--compact] [--max-chars <n>] --json
+node bin/the-core.ts selfcheck --strict --json
+node bin/the-core.ts insight --json
+node bin/the-core.ts --help
+npm test
+```
+
+## License
+
+MIT — see [LICENSE](./LICENSE).

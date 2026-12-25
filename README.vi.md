@@ -1,0 +1,92 @@
+**Tiếng Việt** | [English](./README.md)
+
+# the Core
+
+**the Core** là khung lõi CLI JSON cục bộ không phụ thuộc npm (**Node.js native `>=24`**, `node:sqlite`, TypeScript strip-types, **0 npm dependency**) dành cho **bộ nhớ kỹ thuật tự học**, **định tuyến model động**, **circuit breaker bảo vệ quota/429**, **tạo skill ứng viên** và **chốt chặn an toàn fail-closed**. Có thể dùng độc lập hoặc ghép cặp với **the Assistant** (`bin/the-assistant.ts`) theo mô hình **2 repo MIT độc lập**.
+
+- CLI entrypoint: `bin/the-core.ts` (package: `the-core`)
+- Bộ điều phối đi kèm: **the Assistant** (`bin/the-assistant.ts`, package: `the-assistant`)
+
+## Thế mạnh tự học & kỹ nghệ tri thức
+
+**the Core** chuyển hóa kinh nghiệm sửa lỗi và khảo sát repo hàng ngày thành tri thức bền vững, dễ kiểm toán mà không cần framework hay database bên ngoài:
+
+- **Markdown SSOT + Tìm kiếm FTS5 rebuild được:** Bài học lưu dạng Markdown thuần (`data/memory/<id>.md`) kèm điểm quan trọng và chỉ mục `node:sqlite` FTS5 (BM25) có escape an toàn cùng fallback SQL `LIKE`. Chỉ mục SQLite rebuild được 100% từ Markdown.
+- **Vòng đời bài học rõ ràng:** Trạng thái `active`, `archived`, `superseded`, `promoted_to_skill` — không bao giờ xóa cứng âm thầm.
+- **Quy trình đề xuất Skill Candidate:** Gom các bài học active đã xác thực thành bản nháp `SKILL.md` (`skills propose`), theo dõi duyệt (`pending` / `approved` / `rejected`) kèm permission gate nghiêm ngặt.
+- **Trích xuất Hot-Repo Radar:** Quét chỉ-đọc các chủ đề mã nguồn mở cấu hình sẵn, khử độc nội dung README không tin cậy (chặn prompt injection/lộ secret) và xuất ứng viên học tập có cấu trúc.
+- **Định tuyến động 2 tầng & Circuit Breaker 3 trạng thái:** Ánh xạ bậc tải trừu tượng (`fast` / `low` / `medium` / `high`) sang nhóm model qua cấu hình JSON hot-reload nguyên tử, tách riêng cooldown ngắn `429` và khóa dài `quota_exhausted`.
+
+## Ưu điểm & Khuyết điểm của combo `the Core` + `the Assistant`
+
+### Ưu điểm
+- **0 npm dependency trên Node.js >=24:** Runtime native (`node:sqlite`, TS strip-types) giảm tối đa bề mặt tấn công, chạy mượt trên Linux server / homelab / VPS cấu hình vừa phải.
+- **Vòng lặp tự học tích lũy:** Kết hợp bài học Markdown, FTS5 BM25, dynamic skill qua duyệt tay và radar khảo sát repo hai lớp sandbox.
+- **Dùng lẻ hoặc ghép cặp linh hoạt:** **the Core** không chứa daemon nền, chat bot, cron hay HTTP proxy/gateway — có thể dùng độc lập trong terminal/IDE hoặc ghép **the Assistant** để điều phối Discord HITL outbound-only.
+- **An toàn fail-closed & bảo vệ quota:** Chặn ghi đè `.env`/secret, symlink thoát biên và rò rỉ dữ liệu nhạy cảm; tách riêng lỗi `429` tạm thời với cạn quota tài khoản.
+- **Tách bạch 2 repo MIT:** **the Assistant** chỉ gọi **the Core** qua CLI `--json`, không import nội bộ.
+
+### Khuyết điểm / Đánh đổi
+- **Chưa có GUI xem diff trực quan:** Khi ghép **the Assistant**, review code diễn ra qua Discord thread, `/worktree action:inspect` hoặc terminal thay vì trình soạn thảo desktop.
+- **Cần Node.js >=24 & CLI tự trang bị:** **the Core** không kèm SDK hay inference host; muốn chạy tự động đầy đủ cần CLI bên ngoài (`agy`, tùy chọn `claude`/`codex`) và tài khoản/API key riêng, kèm kiểm tra smoke định kỳ khi upstream đổi flag.
+- **Thiết lập ban đầu cho điều phối từ xa:** Dùng lẻ **the Core** rất nhanh, nhưng bật **the Assistant** từ xa đòi hỏi bot/guild Discord, allowlist user ID và harden systemd/env.
+- **Tối ưu cho 1 người / nhóm nhỏ:** Dùng Markdown + SQLite cục bộ, không hướng tới dịch vụ cloud đa người thuê hay pipeline no-code.
+- **Cần kỷ luật lọc bộ nhớ:** Giữ chất lượng tra cứu xuyên dự án đòi hỏi gắn tag chuẩn và bảo trì `archive` / `supersede` định kỳ.
+
+## Ranh giới 3 lớp
+
+```mermaid
+flowchart LR
+    U["IDE / Terminal / Người vận hành"] --> C["the Core (bin/the-core.ts — JSON CLI)"]
+    A["the Assistant (bin/the-assistant.ts — tùy chọn)"] -->|"CLI --json (không import nội bộ)"| C
+    C --> M["data/memory/*.md + node:sqlite FTS5"]
+    C --> B["Dynamic Router + Circuit Breaker"]
+    C --> S["Skill Loader + Candidates + Radar"]
+```
+
+Không dựng daemon nền, chat bot, cron hay HTTP proxy/gateway bên trong `src/` hoặc `bin/`.
+
+## 8 module cốt lõi (`src/`)
+
+- **`src/config/`** — Schema & validator định tuyến động 2 tầng (`fast`, `low`, `medium`, `high` → nhóm model trong JSON config) + **atomic fail-safe hot-reload** (`RoutingConfigStore`). Không hardcode tên model trong mã logic.
+- **`src/circuit-breaker/`** — State machine 3 trạng thái (`CLOSED` → `OPEN` → `HALF_OPEN`) theo từng nhóm model; tách riêng `429 rate-limit` và `quota_exhausted`, lưu bền vững qua `node:sqlite`.
+- **`src/router/`** — `DynamicRouter` nhận bậc tải (`fast | low | medium | high`), tự động hot-reload config và fallback khi mạch mở.
+- **`src/memory/`** — Bài học Markdown SSOT (`data/memory/<id>.md`) + chỉ mục `node:sqlite` FTS5 (BM25) có thể rebuild 100%, kèm fallback SQL `LIKE` và chấm điểm quan trọng (`0..1`).
+- **`src/skill-loader/`** — Quét/nạp `SKILL.md` và `AGENTS.md` 0-dependency kèm **permission gate fail-closed** (chặn đường dẫn nhạy cảm, symlink thoát root, lỗi quyền đọc, secret leak; mở rộng tường minh qua `config/routing.local.json` `skills.allowedDirs` hoặc `THE_CORE_SKILL_ALLOWED_DIRS`).
+- **`src/handoff/`** — Tổng hợp gói bàn giao ngắn gọn (Git, định tuyến, bộ nhớ, skill) để gọi trực tiếp qua CLI `handoff --json`.
+- **`src/diagnostics/`** — Chẩn đoán chỉ-đọc `selfcheck` và `insight`.
+- **`src/safety/`** — Chặn ghi đè `.env`, `.env.*`, `*.env` (chỉ mở `*.env.example/sample/template`), kiểm tra biên đường dẫn và ẩn secret/token/`USER_HOME`.
+
+## Cấu hình mẫu
+
+- `config/routing.example.json`: khai báo nhóm bậc tải trung lập (`heavy-high`, `heavy-medium`, `light-low`, `fast-low`) theo `loadTier` (`fast`/`light`/`heavy`) × `reasoning` (`low`/`medium`/`high`), tách riêng primary cho từng tier (`sharedPrimaryTiers: []`), hỗ trợ `disabled: true`, kèm khung cấu hình mở rộng `claude` và `codex` (mặc định `disabled: true`, không kèm SDK/HTTP driver). Override cục bộ đặt tại `config/routing.local.json` (đã có trong `.gitignore`).
+
+## Lệnh CLI nhanh
+
+```bash
+node bin/the-core.ts config validate --json
+node bin/the-core.ts route high [--breaker-db <path>] --json
+node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
+node bin/the-core.ts memory search "stream-json" [--include-archived|--include-history] [--compact] [--max-chars <n>] --json
+node bin/the-core.ts memory rebuild --json
+node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
+node bin/the-core.ts learning archive <id> [--root <dir>] --json
+node bin/the-core.ts learning supersede <id> [--by <replacement-id>] [--root <dir>] --json
+node bin/the-core.ts learning promote <id> --skill <slug> [--root <dir>] --json
+node bin/the-core.ts learning sync --check --json
+node bin/the-core.ts skills list --json
+node bin/the-core.ts skills debug-info --json
+node bin/the-core.ts skills propose [--tag <tag>] [--lesson <id1,id2>] [--dry-run] [--include-content] --json
+node bin/the-core.ts skills candidates [--status <pending|approved|rejected|all>] [--include-content] --json
+node bin/the-core.ts skills approve <slug> [--by <actor>] [--installed-path <path>] --json
+node bin/the-core.ts skills reject <slug> [--by <actor>] [--note <text>] --json
+node bin/the-core.ts handoff --tier medium [--query "..."] [--compact] [--max-chars <n>] --json
+node bin/the-core.ts selfcheck --strict --json
+node bin/the-core.ts insight --json
+node bin/the-core.ts --help
+npm test
+```
+
+## Giấy phép
+
+MIT — xem [LICENSE](./LICENSE).

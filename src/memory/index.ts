@@ -1,0 +1,36 @@
+export {
+  assertValidMemoryId,
+  MEMORY_STATUSES,
+  normalizeMemoryStatus,
+  parseMemoryMarkdown,
+  serializeMemoryMarkdown,
+  slugifyId,
+  writeMemoryMarkdownAtomic,
+  type MemoryEntry,
+  type MemoryStatus,
+} from './markdown.ts';
+export {
+  scoreImportance,
+  type ImportanceInput,
+  type ImportanceResult,
+} from './scorer.ts';
+export {
+  buildSafeFtsQuery,
+  computeMemoryContentHash,
+  extractSafeQueryTokens,
+  inspectMemoryDriftReadOnly,
+  MemoryStore,
+  normalizeMemoryContent,
+  openSqliteReadOnlyNoSideEffects,
+  type MemoryDriftReport,
+  type MemoryDuplicateGroup,
+  type MemoryDuplicateMatch,
+  type MemorySearchHit,
+  type MemorySearchResult,
+  type MemoryStoreOptions,
+  type RebuildResult,
+  type SaveMemoryInput,
+  type SaveMemoryResult,
+  type SearchStrategy,
+  type UpdateMemoryStatusResult,
+} from './store.ts';

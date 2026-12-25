@@ -1,0 +1,15 @@
+export {
+  assertNoSecretLeak,
+  assertNotSensitiveWrite,
+  assertPathWithinRoot,
+  detectSecretPatterns,
+  isSensitivePath,
+  redactDiagnosticText,
+  redactDiagnosticUnknown,
+  redactHomePath,
+  redactSensitiveText,
+  redactUnknown,
+  SafetyError,
+  USER_HOME_TOKEN,
+  type PathWithinRootOptions,
+} from './guard.ts';
