@@ -34,17 +34,17 @@ Configure capability priority in `config/routing.local.json` (`routing.capabilit
 
 ### Strengths (Pros)
 - **Zero npm dependencies on Node.js >=24:** Pure native runtime (`node:sqlite`, TS strip-types) keeps the attack surface minimal and runs comfortably on modest Linux servers, homelabs, or VPS hosts.
-- **Compounding self-learning loop:** Combines Markdown lessons, FTS5 BM25 retrieval, human-approved dynamic skills, and dual-sandbox hot-repo radar into a repeatable engineering workflow.
-- **Usable standalone or paired:** **the Core** contains zero background daemon, chat bot, cron, or HTTP proxy/gateway code — adopt it by itself inside any terminal/editor workflow or connect it to **the Assistant** for outbound-only Discord HITL orchestration.
-- **Fail-closed safety & quota protection:** Blocks `.env`/secret mutations, escaping symlinks, and leaks by default; isolates transient `429` spikes from account-level quota exhaustion.
-- **Strict 2-repo boundary:** Clean MIT separation where **the Assistant** consumes **the Core** solely via CLI `--json`.
+- **Compounding self-learning loop & Dual-Memory:** Combines project-scoped Markdown lessons with temporal decay/reinforcement, FTS5 BM25 retrieval (kept separate from personal `MEMORY.md`/`/recall` in **the Assistant**), human-approved dynamic skills, and dual-sandbox hot-repo radar into a repeatable engineering workflow.
+- **Usable standalone or paired:** **the Core** contains zero background daemon, chat bot, cron, or HTTP proxy/gateway code — adopt it by itself inside any terminal/editor workflow or connect it to **the Assistant** for outbound-only Discord HITL orchestration (zero public inbound ports; opt-in Fleet binds localhost/private network with token auth).
+- **Fail-closed safety, load splitting & quota protection:** Blocks `.env`/secret mutations, escaping symlinks, and leaks by default; combines 16-dimension routing (`tier_first`/`capability_first`), 0-token `Architect -> Worker` load decomposition, and a breaker isolating transient `429` spikes from account-level quota exhaustion.
+- **Strict 2-repo MIT boundary:** Clean separation where **the Assistant** consumes **the Core** solely via CLI `--json`.
 
 ### Trade-offs (Cons)
-- **No desktop visual diff GUI:** When paired with **the Assistant**, code reviews happen via Discord threads, `/worktree action:inspect`, or your terminal rather than an embedded desktop editor.
+- **No desktop visual diff GUI:** When paired with **the Assistant**, code diff reviews happen via Discord threads, `/worktree action:inspect`, or your terminal rather than an embedded desktop editor.
 - **Requires Node.js >=24 & user-provided CLIs:** **the Core** ships no LLM SDK or hosted inference; full automated execution requires external CLIs (`agy`, optional `claude`/`codex`) and your own subscriptions/API keys, with periodic smoke checks when upstream flags evolve.
-- **Setup overhead for remote orchestration:** Running **the Core** standalone is instant, while enabling **the Assistant** remotely requires a Discord bot/guild, allowlisted user IDs, and systemd/env hardening.
+- **Setup overhead for remote orchestration:** Running **the Core** standalone is instant, while enabling **the Assistant** remotely requires a Discord bot/guild, allowlisted user IDs, systemd/env hardening (and node agents/tokens if enabling Fleet).
 - **Single-operator / small-team focus:** Built on local Markdown + SQLite rather than multi-tenant cloud services or visual no-code pipelines.
-- **Memory hygiene requires curation:** Keeping cross-project recall clean relies on accurate tagging and periodic `archive` / `supersede` maintenance.
+- **Memory still benefits from periodic curation:** While `project:<slug>` scoping, Dual-Memory separation, and temporal decay curb cross-project noise, keeping recall sharp still relies on periodic `archive` / `supersede` / `promote` maintenance and keeping personal `MEMORY.md` concise.
 
 ## 3-Layer Boundary
 
