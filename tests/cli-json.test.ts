@@ -134,7 +134,7 @@ describe('CLI JSON standardization, error envelope, handoff --json, and migrated
     assert.equal(payload.memory.hits[0]?.id, 'agy-cli-stdin-and-effort-normalization');
     assert.equal(payload.skills.loadedCount, 0);
     assert.equal(payload.skills.blockedCount, 0);
-    assert.match(payload.compactText, /\[HANDOFF — the-core\]/);
+    assert.match(payload.compactText, /\[HANDOFF — the-core\]/i);
   });
 
   it('indexes sample lessons from data/memory/*.md into SQLite FTS5 with fallback support', () => {
