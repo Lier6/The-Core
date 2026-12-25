@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 3,
+  "groups": {
+    "heavy-high": {
+      "provider": "agy-cli",
+      "loadTier": "heavy",
+      "reasoning": "high",
+      "models": ["heavy-high", "heavy-medium"],
+      "defaultModel": "heavy-high",
+      "priority": 1,
+      "capabilities": ["reasoning", "architecture", "code", "text"],
+      "enabled": true
+    },
+    "heavy-medium": {
+      "provider": "agy-cli",
+      "loadTier": "heavy",
+      "reasoning": "medium",
+      "models": ["heavy-medium", "heavy-low"],
+      "defaultModel": "heavy-medium",
+      "priority": 2,
+      "capabilities": ["reasoning", "code", "text"],
+      "enabled": true
+    },
+    "light-low": {
+      "provider": "agy-cli",
+      "loadTier": "light",
+      "reasoning": "low",
+      "models": ["light-medium", "light-low"],
+      "defaultModel": "light-low",
+      "priority": 3,
+      "capabilities": ["code", "text"],
+      "enabled": true
+    },
+    "fast-low": {
+      "provider": "agy-cli",
+      "loadTier": "fast",
+      "reasoning": "low",
+      "models": ["fast-low", "fast-lite"],
+      "defaultModel": "fast-low",
+      "priority": 4,
+      "capabilities": ["fast", "text"],
+      "enabled": true
+    },
+    "claude": {
+      "provider": "claude-cli",
+      "loadTier": "heavy",
+      "reasoning": "high",
+      "models": ["claude-heavy-high", "claude-heavy-medium", "claude-light-low"],
+      "defaultModel": "claude-heavy-high",
+      "apiKeyEnvVar": "ANTHROPIC_API_KEY",
+      "priority": 10,
+      "capabilities": ["reasoning", "code", "text"],
+      "disabled": true,
+      "profiles": {
+        "high": { "model": "claude-heavy-high", "loadTier": "heavy", "reasoning": "high" },
+        "medium": { "model": "claude-heavy-medium", "loadTier": "heavy", "reasoning": "medium" },
+        "low": { "model": "claude-light-low", "loadTier": "light", "reasoning": "low", "disabled": true }
+      }
+    },
+    "codex": {
+      "provider": "codex-cli",
+      "loadTier": "heavy",
+      "reasoning": "medium",
+      "models": ["codex-heavy-high", "codex-heavy-medium", "codex-light-low"],
+      "defaultModel": "codex-heavy-medium",
+      "apiKeyEnvVar": "OPENAI_API_KEY",
+      "priority": 11,
+      "capabilities": ["reasoning", "code", "text"],
+      "disabled": true,
+      "profiles": {
+        "high": { "model": "codex-heavy-high", "loadTier": "heavy", "reasoning": "high" },
+        "medium": { "model": "codex-heavy-medium", "loadTier": "heavy", "reasoning": "medium" },
+        "low": { "model": "codex-light-low", "loadTier": "light", "reasoning": "low", "disabled": true }
+      }
+    }
+  },
+  "tiers": {
+    "high": {
+      "groups": ["heavy-high", "heavy-medium"],
+      "fallbackTiers": ["medium", "low", "fast"],
+      "description": "Architecture, complex debugging, and critical reviews."
+    },
+    "medium": {
+      "groups": ["heavy-medium", "light-low"],
+      "fallbackTiers": ["low", "fast"],
+      "description": "Standard feature edits, tests, and multi-step implementation."
+    },
+    "low": {
+      "groups": ["light-low", "fast-low"],
+      "fallbackTiers": ["fast"],
+      "description": "Targeted edits, formatting, boilerplate, and routine checks."
+    },
+    "fast": {
+      "groups": ["fast-low", "light-low"],
+      "fallbackTiers": ["low"],
+      "description": "Triage, log compression, classification, and quick lookups."
+    }
+  },
+  "breaker": {
+    "rateLimitThreshold": 2,
+    "rateLimitCooldownMs": 30000,
+    "rateLimitMaxCooldownMs": 180000,
+    "quotaCooldownMs": 3600000,
+    "halfOpenMaxProbes": 1
+  }
+}

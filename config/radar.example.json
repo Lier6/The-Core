@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "source": "github",
+  "tokenEnvVar": "GITHUB_TOKEN",
+  "windowDays": 7,
+  "minStars": 100,
+  "maxResults": 5,
+  "fetchReadme": true,
+  "excludeArchived": true,
+  "excludeForks": true,
+  "excludeRepos": [],
+  "seenTtlDays": 30,
+  "lang": "vi",
+  "profiles": [
+    {
+      "id": "ai-agents-mcp",
+      "label": "AI Agents, MCP & Coding CLI",
+      "topics": ["ai-agent", "mcp", "cli-tool", "llm-routing"],
+      "languages": ["TypeScript", "Python"],
+      "keywords": ["agent", "mcp", "cli"]
+    },
+    {
+      "id": "ts-node-sqlite",
+      "label": "TypeScript, Node.js & SQLite (Zero-Dep)",
+      "topics": ["typescript", "nodejs", "sqlite"],
+      "languages": ["TypeScript"],
+      "keywords": ["sqlite", "zero-dependency", "node"]
+    },
+    {
+      "id": "cloudflare-edge",
+      "label": "Cloudflare Workers & Edge/Serverless",
+      "topics": ["cloudflare-workers", "hono", "edge"],
+      "languages": ["TypeScript"],
+      "keywords": ["cloudflare", "workers", "hono"]
+    },
+    {
+      "id": "devops-selfhosted",
+      "label": "DevOps, Linux & Self-hosted Automation",
+      "topics": ["self-hosted", "systemd", "docker", "automation"],
+      "languages": ["TypeScript", "Go", "Shell"],
+      "keywords": ["self-hosted", "systemd", "automation"]
+    }
+  ]
+}

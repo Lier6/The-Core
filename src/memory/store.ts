@@ -1,0 +1,1075 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { pathToFileURL } from 'node:url';
+import {
+  assertNoSecretLeak,
+  assertPathWithinRoot,
+  detectSecretPatterns,
+} from '../safety/guard.ts';
+import {
+  assertValidMemoryId,
+  normalizeMemoryStatus,
+  parseMemoryMarkdown,
+  slugifyId,
+  writeMemoryMarkdownAtomic,
+  type MemoryEntry,
+  type MemoryStatus,
+} from './markdown.ts';
+import { scoreImportance } from './scorer.ts';
+
+export type SearchStrategy = 'fts5' | 'fts5_or' | 'like_fallback' | 'recent';
+
+export interface MemorySearchHit {
+  entry: MemoryEntry;
+  score: number;
+  filePath: string;
+}
+
+export interface MemorySearchResult {
+  hits: MemorySearchHit[];
+  strategy: SearchStrategy;
+  query: string;
+}
+
+export interface SaveMemoryInput {
+  id?: string;
+  title: string;
+  content: string;
+  tags?: readonly string[];
+  verified?: boolean;
+  source?: string;
+  explicitImportance?: number;
+  allowOverwrite?: boolean;
+}
+
+export interface MemoryDuplicateMatch {
+  id: string;
+  title: string;
+  filePath: string;
+}
+
+export type SaveMemoryResult =
+  | {
+      saved: true;
+      status: 'created' | 'updated';
+      contentHash: string;
+      entry: MemoryEntry;
+      filePath: string;
+      importance: number;
+      factors: Record<string, number>;
+    }
+  | {
+      saved: false;
+      status: 'duplicate';
+      duplicateOf: MemoryDuplicateMatch;
+      contentHash: string;
+      importance: number;
+      factors: Record<string, number>;
+      reason: string;
+    }
+  | {
+      saved: false;
+      status: 'skipped';
+      importance: number;
+      factors: Record<string, number>;
+      reason: string;
+    };
+
+export interface MemoryDuplicateGroup {
+  contentHash: string;
+  entries: Array<{ id: string; title: string; filePath: string }>;
+}
+
+export interface UpdateMemoryStatusResult {
+  ok: true;
+  updated: true;
+  id: string;
+  previousStatus: MemoryStatus;
+  status: MemoryStatus;
+  supersededBy?: string;
+  promotedSkill?: string;
+  entry: MemoryEntry;
+  filePath: string;
+}
+
+export interface MemoryDriftReport {
+  markdownDir: string;
+  markdownDirExists: boolean;
+  indexPath: string;
+  indexExists: boolean;
+  indexError?: string;
+  markdownCount: number;
+  activeCount: number;
+  archivedCount: number;
+  supersededCount: number;
+  promotedCount: number;
+  indexCount: number;
+  ftsCount: number;
+  verifiedCount: number;
+  unverifiedCount: number;
+  latestUpdatedAt: string | null;
+  topTags: Array<{ tag: string; count: number }>;
+  invalidMarkdownFiles: string[];
+  secretLeakFiles: string[];
+  duplicateGroups: MemoryDuplicateGroup[];
+  missingInIndex: string[];
+  orphanedInIndex: string[];
+  staleInIndex: string[];
+  ftsCountMismatch: boolean;
+  inSync: boolean;
+}
+
+export interface RebuildResult {
+  indexedCount: number;
+  skippedFiles: string[];
+}
+
+export interface MemoryStoreOptions {
+  rootDir: string;
+  markdownDir?: string;
+  indexPath?: string;
+  minImportance?: number;
+}
+
+interface MemoryRow {
+  id: string;
+  title: string;
+  tags: string;
+  content: string;
+  importance: number;
+  verified: number;
+  status?: string;
+  superseded_by?: string | null;
+  promoted_skill?: string | null;
+  source: string;
+  created_at: string;
+  updated_at: string;
+  file_path: string;
+  rank?: number;
+}
+
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS memory_entries (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  tags TEXT NOT NULL,
+  content TEXT NOT NULL,
+  importance REAL NOT NULL,
+  verified INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active',
+  superseded_by TEXT,
+  promoted_skill TEXT,
+  source TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  file_path TEXT NOT NULL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+  id UNINDEXED,
+  title,
+  tags,
+  content,
+  tokenize = 'unicode61'
+);
+`;
+
+function rowToEntry(row: MemoryRow): MemoryEntry {
+  let tags: string[] = [];
+  try {
+    const parsed = JSON.parse(row.tags) as unknown;
+    if (Array.isArray(parsed)) {
+      tags = parsed.filter((t): t is string => typeof t === 'string');
+    }
+  } catch {
+    tags = row.tags
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  const status = normalizeMemoryStatus(row.status);
+  const supersededBy =
+    typeof row.superseded_by === 'string' && row.superseded_by.trim()
+      ? row.superseded_by.trim()
+      : undefined;
+  const promotedSkill =
+    typeof row.promoted_skill === 'string' && row.promoted_skill.trim()
+      ? row.promoted_skill.trim()
+      : undefined;
+  return {
+    id: row.id,
+    title: row.title,
+    tags,
+    importance: row.importance,
+    verified: row.verified === 1,
+    status,
+    ...(supersededBy ? { supersededBy } : {}),
+    ...(promotedSkill ? { promotedSkill } : {}),
+    source: row.source,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    content: row.content,
+  };
+}
+
+function escapeLikePattern(term: string): string {
+  return term.replace(/[\\%_]/g, '\\$&');
+}
+
+export function extractSafeQueryTokens(rawQuery: string): string[] {
+  const matches = rawQuery.match(/[\p{L}\p{N}_]+/gu);
+  if (!matches) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const tok of matches) {
+    const lower = tok.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      out.push(tok);
+    }
+  }
+  return out;
+}
+
+/**
+ * Converts arbitrary user input into a syntax-safe FTS5 MATCH expression.
+ * Wraps every Unicode token in double quotes so operators (AND/OR/NOT/NEAR)
+ * and punctuation never crash SQLite FTS5. Returns null when no safe tokens exist.
+ */
+export function buildSafeFtsQuery(
+  rawQuery: string,
+  operator: 'AND' | 'OR' = 'AND',
+): string | null {
+  const tokens = extractSafeQueryTokens(rawQuery);
+  if (tokens.length === 0) {
+    return null;
+  }
+  return tokens.map((t) => `"${t.replace(/"/g, '""')}"`).join(` ${operator} `);
+}
+
+/**
+ * Normalizes memory body text for deterministic duplicate detection.
+ */
+export function normalizeMemoryContent(content: string): string {
+  return content
+    .replace(/\r\n/g, '\n')
+    .trim()
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{2,}/g, '\n')
+    .toLowerCase();
+}
+
+/**
+ * Computes a SHA-256 hex digest of normalized memory content.
+ */
+export function computeMemoryContentHash(content: string): string {
+  const normalized = normalizeMemoryContent(content);
+  return crypto.createHash('sha256').update(normalized, 'utf8').digest('hex');
+}
+
+/**
+ * Opens an existing SQLite database strictly read-only without creating WAL/SHM sidecar files.
+ * Uses `immutable=1` URI mode when no active non-empty WAL file is present.
+ */
+export function openSqliteReadOnlyNoSideEffects(dbPath: string): DatabaseSync {
+  const resolved = path.resolve(dbPath);
+  const walPath = `${resolved}-wal`;
+  const hasActiveWal = fs.existsSync(walPath) && fs.statSync(walPath).size > 0;
+  if (!hasActiveWal) {
+    const uri = `${pathToFileURL(resolved).href}?mode=ro&immutable=1`;
+    return new DatabaseSync(uri, { readOnly: true });
+  }
+  return new DatabaseSync(resolved, { readOnly: true });
+}
+
+/**
+ * Inspects canonical Markdown memory files and the SQLite FTS5 index strictly read-only.
+ * Never creates directories, database files, or WAL/SHM sidecars.
+ */
+export function inspectMemoryDriftReadOnly(opts: {
+  rootDir: string;
+  markdownDir?: string;
+  indexPath?: string;
+}): MemoryDriftReport {
+  const rootDir = path.resolve(opts.rootDir);
+  const markdownDir = path.resolve(opts.markdownDir ?? path.join(rootDir, 'data', 'memory'));
+  const indexPath = path.resolve(opts.indexPath ?? path.join(markdownDir, 'index.sqlite'));
+
+  const markdownDirExists = fs.existsSync(markdownDir);
+  const indexExists = fs.existsSync(indexPath);
+
+  const mdEntries: Array<{ entry: MemoryEntry; filePath: string; contentHash: string }> = [];
+  const invalidMarkdownFiles: string[] = [];
+  const secretLeakFiles: string[] = [];
+  const tagCounts = new Map<string, number>();
+  const hashGroups = new Map<string, Array<{ id: string; title: string; filePath: string }>>();
+  let verifiedCount = 0;
+  let unverifiedCount = 0;
+  let activeCount = 0;
+  let archivedCount = 0;
+  let supersededCount = 0;
+  let promotedCount = 0;
+  let latestUpdatedAt: string | null = null;
+
+  if (markdownDirExists) {
+    let dirEntries: fs.Dirent[] = [];
+    try {
+      dirEntries = fs.readdirSync(markdownDir, { withFileTypes: true });
+    } catch {
+      invalidMarkdownFiles.push(path.basename(markdownDir));
+    }
+
+    for (const dirEntry of dirEntries) {
+      if (!dirEntry.isFile()) continue;
+      if (dirEntry.name.startsWith('.')) continue;
+      if (!dirEntry.name.toLowerCase().endsWith('.md')) continue;
+
+      const filePath = path.join(markdownDir, dirEntry.name);
+      try {
+        const raw = fs.readFileSync(filePath, 'utf8');
+        if (detectSecretPatterns(raw).length > 0) {
+          secretLeakFiles.push(dirEntry.name);
+          continue;
+        }
+        const fallbackId = path.basename(dirEntry.name, path.extname(dirEntry.name));
+        const entry = parseMemoryMarkdown(raw, fallbackId);
+        const status = normalizeMemoryStatus(entry.status);
+        const contentHash = computeMemoryContentHash(entry.content);
+        mdEntries.push({ entry: { ...entry, status }, filePath, contentHash });
+
+        if (status === 'archived') {
+          archivedCount += 1;
+        } else if (status === 'superseded') {
+          supersededCount += 1;
+        } else if (status === 'promoted_to_skill') {
+          promotedCount += 1;
+        } else {
+          activeCount += 1;
+        }
+
+        if (entry.verified) {
+          verifiedCount += 1;
+        } else {
+          unverifiedCount += 1;
+        }
+
+        if (!latestUpdatedAt || entry.updatedAt > latestUpdatedAt) {
+          latestUpdatedAt = entry.updatedAt;
+        }
+
+        for (const tag of entry.tags) {
+          const clean = tag.trim().toLowerCase();
+          if (clean) {
+            tagCounts.set(clean, (tagCounts.get(clean) ?? 0) + 1);
+          }
+        }
+
+        if (status === 'active') {
+          const bucket = hashGroups.get(contentHash) ?? [];
+          bucket.push({ id: entry.id, title: entry.title, filePath });
+          hashGroups.set(contentHash, bucket);
+        }
+      } catch {
+        invalidMarkdownFiles.push(dirEntry.name);
+      }
+    }
+  }
+
+  const duplicateGroups: MemoryDuplicateGroup[] = [];
+  for (const [contentHash, entries] of hashGroups.entries()) {
+    if (entries.length > 1) {
+      duplicateGroups.push({ contentHash, entries });
+    }
+  }
+
+  const topTags = [...tagCounts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 5)
+    .map(([tag, count]) => ({ tag, count }));
+
+  const mdById = new Map<string, { entry: MemoryEntry; contentHash: string }>();
+  for (const item of mdEntries) {
+    mdById.set(item.entry.id, { entry: item.entry, contentHash: item.contentHash });
+  }
+
+  let indexCount = 0;
+  let ftsCount = 0;
+  let indexError: string | undefined;
+  const missingInIndex: string[] = [];
+  const orphanedInIndex: string[] = [];
+  const staleInIndex: string[] = [];
+
+  if (indexExists) {
+    let db: DatabaseSync | undefined;
+    try {
+      db = openSqliteReadOnlyNoSideEffects(indexPath);
+      const colRows = db.prepare('PRAGMA table_info(memory_entries)').all() as unknown as Array<{
+        name: string;
+      }>;
+      const colNames = new Set(colRows.map((c) => c.name));
+      const hasStatusCol = colNames.has('status');
+      const hasSupersededByCol = colNames.has('superseded_by');
+      const hasPromotedSkillCol = colNames.has('promoted_skill');
+
+      const selectSql = `SELECT id, title, content${hasStatusCol ? ', status' : ''}${hasSupersededByCol ? ', superseded_by' : ''}${hasPromotedSkillCol ? ', promoted_skill' : ''} FROM memory_entries`;
+      const rows = db.prepare(selectSql).all() as unknown as Array<{
+        id: string;
+        title: string;
+        content: string;
+        status?: string;
+        superseded_by?: string | null;
+        promoted_skill?: string | null;
+      }>;
+      const ftsRow = db.prepare('SELECT COUNT(*) AS cnt FROM memory_fts').get() as
+        | { cnt: number }
+        | undefined;
+      indexCount = rows.length;
+      ftsCount = ftsRow?.cnt ?? 0;
+
+      const idxById = new Map<
+        string,
+        {
+          title: string;
+          contentHash: string;
+          status: MemoryStatus;
+          supersededBy: string | null;
+          promotedSkill: string | null;
+        }
+      >();
+      for (const row of rows) {
+        idxById.set(row.id, {
+          title: row.title,
+          contentHash: computeMemoryContentHash(row.content),
+          status: normalizeMemoryStatus(row.status),
+          supersededBy:
+            typeof row.superseded_by === 'string' && row.superseded_by.trim()
+              ? row.superseded_by.trim()
+              : null,
+          promotedSkill:
+            typeof row.promoted_skill === 'string' && row.promoted_skill.trim()
+              ? row.promoted_skill.trim()
+              : null,
+        });
+        if (!mdById.has(row.id)) {
+          orphanedInIndex.push(row.id);
+        }
+      }
+
+      for (const [id, mdItem] of mdById.entries()) {
+        const idxItem = idxById.get(id);
+        const mdStatus = normalizeMemoryStatus(mdItem.entry.status);
+        const mdSupersededBy = mdItem.entry.supersededBy?.trim() || null;
+        const mdPromotedSkill = mdItem.entry.promotedSkill?.trim() || null;
+        if (!idxItem) {
+          missingInIndex.push(id);
+        } else if (
+          idxItem.title !== mdItem.entry.title ||
+          idxItem.contentHash !== mdItem.contentHash ||
+          idxItem.status !== mdStatus ||
+          idxItem.supersededBy !== mdSupersededBy ||
+          idxItem.promotedSkill !== mdPromotedSkill
+        ) {
+          staleInIndex.push(id);
+        }
+      }
+    } catch (err) {
+      indexError = err instanceof Error ? err.message : String(err);
+    } finally {
+      db?.close();
+    }
+  } else if (mdEntries.length > 0) {
+    missingInIndex.push(...mdById.keys());
+  }
+
+  const ftsCountMismatch = indexExists && !indexError ? ftsCount !== indexCount : false;
+  const hasCorpusIssue = invalidMarkdownFiles.length > 0 || secretLeakFiles.length > 0;
+  const inSync =
+    !indexError &&
+    !hasCorpusIssue &&
+    ((mdEntries.length === 0 && !indexExists) ||
+      (indexExists &&
+        missingInIndex.length === 0 &&
+        orphanedInIndex.length === 0 &&
+        staleInIndex.length === 0 &&
+        !ftsCountMismatch));
+
+  return {
+    markdownDir,
+    markdownDirExists,
+    indexPath,
+    indexExists,
+    ...(indexError ? { indexError } : {}),
+    markdownCount: mdEntries.length,
+    activeCount,
+    archivedCount,
+    supersededCount,
+    promotedCount,
+    indexCount,
+    ftsCount,
+    verifiedCount,
+    unverifiedCount,
+    latestUpdatedAt,
+    topTags,
+    invalidMarkdownFiles,
+    secretLeakFiles,
+    duplicateGroups,
+    missingInIndex,
+    orphanedInIndex,
+    staleInIndex,
+    ftsCountMismatch,
+    inSync,
+  };
+}
+
+/**
+ * Markdown-canonical memory store backed by a rebuildable node:sqlite FTS5 (BM25) index.
+ * Includes importance scoring (0..1) and automatic FTS5 safe fallback to SQL LIKE.
+ */
+export class MemoryStore {
+  readonly rootDir: string;
+  readonly markdownDir: string;
+  readonly indexPath: string;
+  readonly minImportance: number;
+  private readonly db: DatabaseSync;
+  private closed = false;
+
+  constructor(opts: MemoryStoreOptions) {
+    this.rootDir = path.resolve(opts.rootDir);
+    this.markdownDir = path.resolve(
+      opts.markdownDir ?? path.join(this.rootDir, 'data', 'memory'),
+    );
+    this.indexPath =
+      opts.indexPath === ':memory:'
+        ? ':memory:'
+        : path.resolve(opts.indexPath ?? path.join(this.markdownDir, 'index.sqlite'));
+    this.minImportance = opts.minImportance ?? 0.3;
+
+    fs.mkdirSync(this.markdownDir, { recursive: true });
+    if (this.indexPath !== ':memory:') {
+      fs.mkdirSync(path.dirname(this.indexPath), { recursive: true });
+    }
+
+    this.db = new DatabaseSync(this.indexPath);
+    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+    this.db.exec(SCHEMA_SQL);
+    this.ensureLifecycleColumns();
+  }
+
+  private ensureLifecycleColumns(): void {
+    const colRows = this.db
+      .prepare('PRAGMA table_info(memory_entries)')
+      .all() as unknown as Array<{ name: string }>;
+    const colNames = new Set(colRows.map((c) => c.name));
+    if (!colNames.has('status')) {
+      this.db.exec("ALTER TABLE memory_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'active';");
+    }
+    if (!colNames.has('superseded_by')) {
+      this.db.exec('ALTER TABLE memory_entries ADD COLUMN superseded_by TEXT;');
+    }
+    if (!colNames.has('promoted_skill')) {
+      this.db.exec('ALTER TABLE memory_entries ADD COLUMN promoted_skill TEXT;');
+    }
+  }
+
+  getDatabase(): DatabaseSync {
+    return this.db;
+  }
+
+  private upsertIndexRow(entry: MemoryEntry, filePath: string): void {
+    const tagsJson = JSON.stringify(entry.tags);
+    const tagsText = entry.tags.join(' ');
+    const status = normalizeMemoryStatus(entry.status);
+    const supersededBy = entry.supersededBy?.trim() || null;
+    const promotedSkill = entry.promotedSkill?.trim() || null;
+
+    this.db
+      .prepare(`
+        INSERT INTO memory_entries
+          (id, title, tags, content, importance, verified, status, superseded_by, promoted_skill, source, created_at, updated_at, file_path)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title,
+          tags = excluded.tags,
+          content = excluded.content,
+          importance = excluded.importance,
+          verified = excluded.verified,
+          status = excluded.status,
+          superseded_by = excluded.superseded_by,
+          promoted_skill = excluded.promoted_skill,
+          source = excluded.source,
+          created_at = excluded.created_at,
+          updated_at = excluded.updated_at,
+          file_path = excluded.file_path
+      `)
+      .run(
+        entry.id,
+        entry.title,
+        tagsJson,
+        entry.content,
+        entry.importance,
+        entry.verified ? 1 : 0,
+        status,
+        supersededBy,
+        promotedSkill,
+        entry.source,
+        entry.createdAt,
+        entry.updatedAt,
+        filePath,
+      );
+
+    this.db.prepare('DELETE FROM memory_fts WHERE id = ?').run(entry.id);
+    this.db
+      .prepare('INSERT INTO memory_fts (id, title, tags, content) VALUES (?, ?, ?, ?)')
+      .run(entry.id, entry.title, tagsText, entry.content);
+  }
+
+  findByContentHash(contentHash: string): MemoryDuplicateMatch | null {
+    const seenIds = new Set<string>();
+    const rows = this.db
+      .prepare('SELECT id, title, content, status, file_path FROM memory_entries')
+      .all() as unknown as Array<{
+      id: string;
+      title: string;
+      content: string;
+      status?: string;
+      file_path: string;
+    }>;
+
+    for (const row of rows) {
+      seenIds.add(row.id);
+      if (normalizeMemoryStatus(row.status) !== 'active') continue;
+      if (computeMemoryContentHash(row.content) === contentHash) {
+        return {
+          id: row.id,
+          title: row.title,
+          filePath: row.file_path,
+        };
+      }
+    }
+
+    if (fs.existsSync(this.markdownDir)) {
+      for (const dirEntry of fs.readdirSync(this.markdownDir, { withFileTypes: true })) {
+        if (!dirEntry.isFile()) continue;
+        if (dirEntry.name.startsWith('.')) continue;
+        if (!dirEntry.name.toLowerCase().endsWith('.md')) continue;
+
+        const filePath = path.join(this.markdownDir, dirEntry.name);
+        try {
+          const raw = fs.readFileSync(filePath, 'utf8');
+          const fallbackId = path.basename(dirEntry.name, path.extname(dirEntry.name));
+          const parsed = parseMemoryMarkdown(raw, fallbackId);
+          if (seenIds.has(parsed.id)) continue;
+          if (normalizeMemoryStatus(parsed.status) !== 'active') continue;
+          if (computeMemoryContentHash(parsed.content) === contentHash) {
+            return {
+              id: parsed.id,
+              title: parsed.title,
+              filePath,
+            };
+          }
+        } catch {
+          // Ignore unreadable/corrupt markdown files during duplicate scan.
+        }
+      }
+    }
+
+    return null;
+  }
+
+  save(input: SaveMemoryInput): SaveMemoryResult {
+    const title = input.title.trim();
+    const content = input.content.trim();
+    const tags = (input.tags ?? []).map((t) => t.trim()).filter(Boolean);
+
+    assertNoSecretLeak(title, 'memory.title');
+    assertNoSecretLeak(content, 'memory.content');
+    for (const tag of tags) {
+      assertNoSecretLeak(tag, 'memory.tag');
+    }
+
+    const scored = scoreImportance({
+      title,
+      content,
+      tags,
+      verified: input.verified,
+      explicitScore: input.explicitImportance,
+    });
+
+    if (scored.score < this.minImportance) {
+      return {
+        saved: false,
+        status: 'skipped',
+        importance: scored.score,
+        factors: scored.factors,
+        reason: `Importance score ${scored.score} is below minimum threshold ${this.minImportance}.`,
+      };
+    }
+
+    const contentHash = computeMemoryContentHash(content);
+    const duplicate = this.findByContentHash(contentHash);
+    if (duplicate) {
+      return {
+        saved: false,
+        status: 'duplicate',
+        duplicateOf: duplicate,
+        contentHash,
+        importance: scored.score,
+        factors: scored.factors,
+        reason: `Duplicate content matches existing memory "${duplicate.id}".`,
+      };
+    }
+
+    let id: string;
+    let existing: MemoryEntry | null = null;
+    if (input.id) {
+      id = assertValidMemoryId(input.id);
+      existing = this.getById(id);
+    } else {
+      const baseId = slugifyId(title);
+      const indexedExisting = this.getById(baseId);
+      const diskCollision = fs.existsSync(path.join(this.markdownDir, `${baseId}.md`));
+      if ((indexedExisting || diskCollision) && input.allowOverwrite !== true) {
+        const suffix = `-${contentHash.slice(0, 6)}`;
+        const prefix = baseId.slice(0, 64 - suffix.length).replace(/-+$/, '') || 'memory';
+        id = assertValidMemoryId(`${prefix}${suffix}`);
+        existing = this.getById(id);
+      } else {
+        id = baseId;
+        existing = indexedExisting;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const status: 'created' | 'updated' = existing ? 'updated' : 'created';
+
+    const entry: MemoryEntry = {
+      id,
+      title,
+      tags,
+      importance: scored.score,
+      verified: Boolean(input.verified),
+      status: 'active',
+      source: (input.source ?? 'local').trim() || 'local',
+      createdAt: existing?.createdAt ?? nowIso,
+      updatedAt: nowIso,
+      content,
+    };
+
+    const filePath = writeMemoryMarkdownAtomic(this.markdownDir, entry);
+    this.upsertIndexRow(entry, filePath);
+
+    return {
+      saved: true,
+      status,
+      contentHash,
+      entry,
+      filePath,
+      importance: scored.score,
+      factors: scored.factors,
+    };
+  }
+
+  rebuildFromMarkdown(): RebuildResult {
+    fs.mkdirSync(this.markdownDir, { recursive: true });
+    const dirEntries = fs.readdirSync(this.markdownDir, { withFileTypes: true });
+    const parsedEntries: Array<{ entry: MemoryEntry; filePath: string }> = [];
+    const skippedFiles: string[] = [];
+
+    for (const dirEntry of dirEntries) {
+      if (!dirEntry.isFile()) continue;
+      if (dirEntry.name.startsWith('.')) continue;
+      if (!dirEntry.name.toLowerCase().endsWith('.md')) continue;
+
+      const filePath = path.join(this.markdownDir, dirEntry.name);
+      try {
+        const raw = fs.readFileSync(filePath, 'utf8');
+        assertNoSecretLeak(raw, dirEntry.name);
+        const fallbackId = path.basename(dirEntry.name, path.extname(dirEntry.name));
+        const entry = parseMemoryMarkdown(raw, fallbackId);
+        parsedEntries.push({ entry, filePath });
+      } catch {
+        skippedFiles.push(dirEntry.name);
+      }
+    }
+
+    this.db.exec('BEGIN');
+    try {
+      this.db.exec('DELETE FROM memory_fts; DELETE FROM memory_entries;');
+      for (const item of parsedEntries) {
+        this.upsertIndexRow(item.entry, item.filePath);
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+
+    return {
+      indexedCount: parsedEntries.length,
+      skippedFiles,
+    };
+  }
+
+  setStatus(
+    id: string,
+    nextStatus: MemoryStatus,
+    opts?: { supersededBy?: string; promotedSkill?: string },
+  ): UpdateMemoryStatusResult {
+    const safeId = assertValidMemoryId(id);
+    const filePath = assertPathWithinRoot(this.markdownDir, `${safeId}.md`);
+    if (!fs.existsSync(filePath)) {
+      throw new Error(`Memory entry "${safeId}" not found.`);
+    }
+
+    let safeSupersededBy: string | undefined;
+    if (opts?.supersededBy !== undefined && opts.supersededBy.trim() !== '') {
+      safeSupersededBy = assertValidMemoryId(opts.supersededBy);
+      if (safeSupersededBy === safeId) {
+        throw new Error(`Memory entry "${safeId}" cannot supersede itself.`);
+      }
+    }
+
+    let safePromotedSkill: string | undefined;
+    if (opts?.promotedSkill !== undefined && opts.promotedSkill.trim() !== '') {
+      const candidateSlug = opts.promotedSkill.trim();
+      if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(candidateSlug)) {
+        throw new Error(
+          `Invalid skill slug "${candidateSlug}" (expected lowercase alphanumeric with hyphens, 1-64 chars).`,
+        );
+      }
+      safePromotedSkill = candidateSlug;
+    }
+
+    const raw = fs.readFileSync(filePath, 'utf8');
+    assertNoSecretLeak(raw, `memory:${safeId}`);
+    const current = parseMemoryMarkdown(raw, safeId);
+    const previousStatus = normalizeMemoryStatus(current.status);
+    const status = normalizeMemoryStatus(nextStatus);
+    const nowIso = new Date().toISOString();
+
+    const updatedEntry: MemoryEntry = {
+      ...current,
+      id: safeId,
+      status,
+      ...(status === 'superseded' && safeSupersededBy ? { supersededBy: safeSupersededBy } : {}),
+      ...(status === 'promoted_to_skill' && safePromotedSkill
+        ? { promotedSkill: safePromotedSkill }
+        : {}),
+      updatedAt: nowIso,
+    };
+    if (status !== 'superseded' || !safeSupersededBy) {
+      delete updatedEntry.supersededBy;
+    }
+    if (status !== 'promoted_to_skill' || !safePromotedSkill) {
+      delete updatedEntry.promotedSkill;
+    }
+
+    const writtenPath = writeMemoryMarkdownAtomic(this.markdownDir, updatedEntry);
+    this.upsertIndexRow(updatedEntry, writtenPath);
+
+    return {
+      ok: true,
+      updated: true,
+      id: safeId,
+      previousStatus,
+      status,
+      ...(updatedEntry.supersededBy ? { supersededBy: updatedEntry.supersededBy } : {}),
+      ...(updatedEntry.promotedSkill ? { promotedSkill: updatedEntry.promotedSkill } : {}),
+      entry: updatedEntry,
+      filePath: writtenPath,
+    };
+  }
+
+  archive(id: string): UpdateMemoryStatusResult {
+    return this.setStatus(id, 'archived');
+  }
+
+  supersede(id: string, supersededBy?: string): UpdateMemoryStatusResult {
+    return this.setStatus(id, 'superseded', supersededBy ? { supersededBy } : undefined);
+  }
+
+  promoteToSkill(id: string, skillSlug: string): UpdateMemoryStatusResult {
+    const trimmed = skillSlug.trim();
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(trimmed)) {
+      throw new Error(
+        `Invalid skill slug "${skillSlug}" (expected lowercase alphanumeric with hyphens, 1-64 chars).`,
+      );
+    }
+    return this.setStatus(id, 'promoted_to_skill', { promotedSkill: trimmed });
+  }
+
+  private runFtsSearch(
+    ftsQuery: string,
+    limit: number,
+    minImportance: number,
+    includeHistory: boolean,
+  ): MemorySearchHit[] {
+    const statusClause = includeHistory ? '' : " AND m.status = 'active'";
+    const rows = this.db
+      .prepare(`
+        SELECT m.id, m.title, m.tags, m.content, m.importance, m.verified,
+               m.status, m.superseded_by, m.promoted_skill, m.source, m.created_at, m.updated_at, m.file_path,
+               bm25(memory_fts) AS rank
+        FROM memory_fts
+        JOIN memory_entries m ON m.id = memory_fts.id
+        WHERE memory_fts MATCH ? AND m.importance >= ?${statusClause}
+        ORDER BY rank ASC, m.importance DESC, m.updated_at DESC
+        LIMIT ?
+      `)
+      .all(ftsQuery, minImportance, limit) as unknown as MemoryRow[];
+
+    return rows.map((row) => ({
+      entry: rowToEntry(row),
+      score: typeof row.rank === 'number' ? row.rank : 0,
+      filePath: row.file_path,
+    }));
+  }
+
+  private runLikeFallback(
+    rawQuery: string,
+    limit: number,
+    minImportance: number,
+    includeHistory: boolean,
+  ): MemorySearchHit[] {
+    const trimmed = rawQuery.trim();
+    if (!trimmed) return [];
+    const pattern = `%${escapeLikePattern(trimmed)}%`;
+    const statusClause = includeHistory ? '' : " AND status = 'active'";
+    const rows = this.db
+      .prepare(`
+        SELECT id, title, tags, content, importance, verified,
+               status, superseded_by, promoted_skill, source, created_at, updated_at, file_path
+        FROM memory_entries
+        WHERE importance >= ?${statusClause}
+          AND (
+            title LIKE ? ESCAPE '\\' OR
+            tags LIKE ? ESCAPE '\\' OR
+            content LIKE ? ESCAPE '\\'
+          )
+        ORDER BY importance DESC, updated_at DESC
+        LIMIT ?
+      `)
+      .all(minImportance, pattern, pattern, pattern, limit) as unknown as MemoryRow[];
+
+    return rows.map((row) => ({
+      entry: rowToEntry(row),
+      score: row.importance,
+      filePath: row.file_path,
+    }));
+  }
+
+  search(
+    rawQuery: string,
+    opts?: {
+      limit?: number;
+      minImportance?: number;
+      includeArchived?: boolean;
+      includeHistory?: boolean;
+    },
+  ): MemorySearchResult {
+    const limit = Math.max(1, Math.min(200, opts?.limit ?? 20));
+    const minImp = opts?.minImportance ?? 0;
+    const includeHistory = Boolean(opts?.includeArchived || opts?.includeHistory);
+    const trimmed = rawQuery.trim();
+
+    if (!trimmed) {
+      const statusClause = includeHistory ? '' : " AND status = 'active'";
+      const rows = this.db
+        .prepare(`
+          SELECT id, title, tags, content, importance, verified,
+                 status, superseded_by, promoted_skill, source, created_at, updated_at, file_path
+          FROM memory_entries
+          WHERE importance >= ?${statusClause}
+          ORDER BY importance DESC, updated_at DESC
+          LIMIT ?
+        `)
+        .all(minImp, limit) as unknown as MemoryRow[];
+      return {
+        query: rawQuery,
+        strategy: 'recent',
+        hits: rows.map((row) => ({
+          entry: rowToEntry(row),
+          score: row.importance,
+          filePath: row.file_path,
+        })),
+      };
+    }
+
+    const andQuery = buildSafeFtsQuery(trimmed, 'AND');
+    if (andQuery) {
+      try {
+        const andHits = this.runFtsSearch(andQuery, limit, minImp, includeHistory);
+        if (andHits.length > 0) {
+          return { query: rawQuery, strategy: 'fts5', hits: andHits };
+        }
+
+        const tokens = extractSafeQueryTokens(trimmed);
+        if (tokens.length > 1) {
+          const orQuery = buildSafeFtsQuery(trimmed, 'OR');
+          if (orQuery) {
+            const orHits = this.runFtsSearch(orQuery, limit, minImp, includeHistory);
+            if (orHits.length > 0) {
+              return { query: rawQuery, strategy: 'fts5_or', hits: orHits };
+            }
+          }
+        }
+      } catch {
+        // Fall through to safe LIKE fallback on any FTS5 syntax/runtime issue.
+        return {
+          query: rawQuery,
+          strategy: 'like_fallback',
+          hits: this.runLikeFallback(trimmed, limit, minImp, includeHistory),
+        };
+      }
+    }
+
+    // Either no safe FTS tokens exist (punctuation-only query) or FTS yielded 0 hits
+    // for a query containing special characters (e.g. "C++"): run safe SQL LIKE fallback.
+    return {
+      query: rawQuery,
+      strategy: 'like_fallback',
+      hits: this.runLikeFallback(trimmed, limit, minImp, includeHistory),
+    };
+  }
+
+  getById(id: string): MemoryEntry | null {
+    const safeId = assertValidMemoryId(id);
+    const row = this.db
+      .prepare(`
+        SELECT id, title, tags, content, importance, verified,
+               status, superseded_by, promoted_skill, source, created_at, updated_at, file_path
+        FROM memory_entries
+        WHERE id = ?
+      `)
+      .get(safeId) as unknown as MemoryRow | undefined;
+    return row ? rowToEntry(row) : null;
+  }
+
+  list(
+    limit = 100,
+    opts?: { includeArchived?: boolean; includeHistory?: boolean },
+  ): MemoryEntry[] {
+    const safeLimit = Math.max(1, Math.min(1000, limit));
+    const includeHistory = Boolean(opts?.includeArchived || opts?.includeHistory);
+    const whereClause = includeHistory ? '' : "WHERE status = 'active'";
+    const rows = this.db
+      .prepare(`
+        SELECT id, title, tags, content, importance, verified,
+               status, superseded_by, promoted_skill, source, created_at, updated_at, file_path
+        FROM memory_entries
+        ${whereClause}
+        ORDER BY importance DESC, updated_at DESC
+        LIMIT ?
+      `)
+      .all(safeLimit) as unknown as MemoryRow[];
+    return rows.map((row) => rowToEntry(row));
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.db.close();
+  }
+}

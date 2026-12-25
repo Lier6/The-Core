@@ -1,0 +1,68 @@
+# Dependencies
+node_modules/
+
+# Local databases & runtime artifacts
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+data/memory/*.sqlite
+data/memory/*.sqlite-wal
+data/memory/*.sqlite-shm
+data/breaker*.sqlite
+data/breaker*.sqlite-wal
+data/breaker*.sqlite-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+data/runs/*
+!data/runs/.gitkeep
+data/skill-candidates/*
+!data/skill-candidates/.gitkeep
+data/radar/*
+!data/radar/.gitkeep
+backups/
+backup-*/
+*.sqlite.bak
+*.sqlite.restoring*
+
+# Local dynamic routing overrides
+config/routing.local.json
+config/*.local.json
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment files (allow safe templates only)
+.env
+.env.*
+*.env
+!.env.example
+!*.env.example
+!.env.sample
+!.env.template
+
+# Private keys, certs, and secret/credential data files
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa
+id_ed25519
+id_ecdsa
+*.secret
+*.secrets
+.secrets*
+*secret*.json
+*secret*.yaml
+*secret*.yml
+*token*.json
+*credentials*.json
+google_accounts.json
+*.pbtxt
+*.conf.local
