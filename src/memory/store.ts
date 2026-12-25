@@ -10,6 +10,8 @@ import {
 } from '../safety/guard.ts';
 import {
   assertValidMemoryId,
+  DEFAULT_MEMORY_SCOPE,
+  normalizeMemoryScope,
   normalizeMemoryStatus,
   parseMemoryMarkdown,
   slugifyId,
@@ -17,13 +19,14 @@ import {
   type MemoryEntry,
   type MemoryStatus,
 } from './markdown.ts';
-import { scoreImportance } from './scorer.ts';
+import { computeEffectiveMemoryScore, scoreImportance } from './scorer.ts';
 
 export type SearchStrategy = 'fts5' | 'fts5_or' | 'like_fallback' | 'recent';
 
 export interface MemorySearchHit {
   entry: MemoryEntry;
   score: number;
+  effectiveScore?: number;
   filePath: string;
 }
 
@@ -40,8 +43,18 @@ export interface SaveMemoryInput {
   tags?: readonly string[];
   verified?: boolean;
   source?: string;
+  scope?: string;
+  reinforceOnDuplicate?: boolean;
   explicitImportance?: number;
   allowOverwrite?: boolean;
+}
+
+export interface ReinforceMemoryResult {
+  ok: true;
+  id: string;
+  reinforceCount: number;
+  entry: MemoryEntry;
+  filePath: string;
 }
 
 export interface MemoryDuplicateMatch {
@@ -68,6 +81,8 @@ export type SaveMemoryResult =
       importance: number;
       factors: Record<string, number>;
       reason: string;
+      reinforced?: boolean;
+      reinforceCount?: number;
     }
   | {
       saved: false;
@@ -141,6 +156,8 @@ interface MemoryRow {
   importance: number;
   verified: number;
   status?: string;
+  scope?: string;
+  reinforce_count?: number;
   superseded_by?: string | null;
   promoted_skill?: string | null;
   source: string;
@@ -159,6 +176,8 @@ CREATE TABLE IF NOT EXISTS memory_entries (
   importance REAL NOT NULL,
   verified INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'active',
+  scope TEXT NOT NULL DEFAULT 'global',
+  reinforce_count INTEGER NOT NULL DEFAULT 0,
   superseded_by TEXT,
   promoted_skill TEXT,
   source TEXT NOT NULL,
@@ -190,6 +209,18 @@ function rowToEntry(row: MemoryRow): MemoryEntry {
       .filter(Boolean);
   }
   const status = normalizeMemoryStatus(row.status);
+  let scope = DEFAULT_MEMORY_SCOPE;
+  if (typeof row.scope === 'string' && row.scope.trim()) {
+    try {
+      scope = normalizeMemoryScope(row.scope);
+    } catch {
+      scope = DEFAULT_MEMORY_SCOPE;
+    }
+  }
+  const reinforceCount =
+    typeof row.reinforce_count === 'number' && Number.isFinite(row.reinforce_count) && row.reinforce_count > 0
+      ? Math.floor(row.reinforce_count)
+      : 0;
   const supersededBy =
     typeof row.superseded_by === 'string' && row.superseded_by.trim()
       ? row.superseded_by.trim()
@@ -205,6 +236,8 @@ function rowToEntry(row: MemoryRow): MemoryEntry {
     importance: row.importance,
     verified: row.verified === 1,
     status,
+    scope,
+    reinforceCount,
     ...(supersededBy ? { supersededBy } : {}),
     ...(promotedSkill ? { promotedSkill } : {}),
     source: row.source,
@@ -565,6 +598,12 @@ export class MemoryStore {
     if (!colNames.has('status')) {
       this.db.exec("ALTER TABLE memory_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'active';");
     }
+    if (!colNames.has('scope')) {
+      this.db.exec("ALTER TABLE memory_entries ADD COLUMN scope TEXT NOT NULL DEFAULT 'global';");
+    }
+    if (!colNames.has('reinforce_count')) {
+      this.db.exec('ALTER TABLE memory_entries ADD COLUMN reinforce_count INTEGER NOT NULL DEFAULT 0;');
+    }
     if (!colNames.has('superseded_by')) {
       this.db.exec('ALTER TABLE memory_entries ADD COLUMN superseded_by TEXT;');
     }
@@ -581,14 +620,19 @@ export class MemoryStore {
     const tagsJson = JSON.stringify(entry.tags);
     const tagsText = entry.tags.join(' ');
     const status = normalizeMemoryStatus(entry.status);
+    const scope = normalizeMemoryScope(entry.scope);
+    const reinforceCount =
+      typeof entry.reinforceCount === 'number' && Number.isFinite(entry.reinforceCount) && entry.reinforceCount > 0
+        ? Math.floor(entry.reinforceCount)
+        : 0;
     const supersededBy = entry.supersededBy?.trim() || null;
     const promotedSkill = entry.promotedSkill?.trim() || null;
 
     this.db
       .prepare(`
         INSERT INTO memory_entries
-          (id, title, tags, content, importance, verified, status, superseded_by, promoted_skill, source, created_at, updated_at, file_path)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (id, title, tags, content, importance, verified, status, scope, reinforce_count, superseded_by, promoted_skill, source, created_at, updated_at, file_path)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           title = excluded.title,
           tags = excluded.tags,
@@ -596,6 +640,8 @@ export class MemoryStore {
           importance = excluded.importance,
           verified = excluded.verified,
           status = excluded.status,
+          scope = excluded.scope,
+          reinforce_count = excluded.reinforce_count,
           superseded_by = excluded.superseded_by,
           promoted_skill = excluded.promoted_skill,
           source = excluded.source,
@@ -611,6 +657,8 @@ export class MemoryStore {
         entry.importance,
         entry.verified ? 1 : 0,
         status,
+        scope,
+        reinforceCount,
         supersededBy,
         promotedSkill,
         entry.source,
@@ -625,21 +673,24 @@ export class MemoryStore {
       .run(entry.id, entry.title, tagsText, entry.content);
   }
 
-  findByContentHash(contentHash: string): MemoryDuplicateMatch | null {
+  findByContentHash(contentHash: string, scopeFilter?: string): MemoryDuplicateMatch | null {
+    const normalizedFilter = scopeFilter !== undefined ? normalizeMemoryScope(scopeFilter) : undefined;
     const seenIds = new Set<string>();
     const rows = this.db
-      .prepare('SELECT id, title, content, status, file_path FROM memory_entries')
+      .prepare('SELECT id, title, content, status, scope, file_path FROM memory_entries')
       .all() as unknown as Array<{
       id: string;
       title: string;
       content: string;
       status?: string;
+      scope?: string;
       file_path: string;
     }>;
 
     for (const row of rows) {
       seenIds.add(row.id);
       if (normalizeMemoryStatus(row.status) !== 'active') continue;
+      if (normalizedFilter !== undefined && normalizeMemoryScope(row.scope) !== normalizedFilter) continue;
       if (computeMemoryContentHash(row.content) === contentHash) {
         return {
           id: row.id,
@@ -662,6 +713,7 @@ export class MemoryStore {
           const parsed = parseMemoryMarkdown(raw, fallbackId);
           if (seenIds.has(parsed.id)) continue;
           if (normalizeMemoryStatus(parsed.status) !== 'active') continue;
+          if (normalizedFilter !== undefined && normalizeMemoryScope(parsed.scope) !== normalizedFilter) continue;
           if (computeMemoryContentHash(parsed.content) === contentHash) {
             return {
               id: parsed.id,
@@ -682,6 +734,7 @@ export class MemoryStore {
     const title = input.title.trim();
     const content = input.content.trim();
     const tags = (input.tags ?? []).map((t) => t.trim()).filter(Boolean);
+    const scope = normalizeMemoryScope(input.scope);
 
     assertNoSecretLeak(title, 'memory.title');
     assertNoSecretLeak(content, 'memory.content');
@@ -708,8 +761,22 @@ export class MemoryStore {
     }
 
     const contentHash = computeMemoryContentHash(content);
-    const duplicate = this.findByContentHash(contentHash);
+    const duplicate = this.findByContentHash(contentHash, scope);
     if (duplicate) {
+      if (input.reinforceOnDuplicate === true) {
+        const reinforced = this.reinforce(duplicate.id);
+        return {
+          saved: false,
+          status: 'duplicate',
+          duplicateOf: duplicate,
+          contentHash,
+          importance: scored.score,
+          factors: scored.factors,
+          reason: `Duplicate content matches existing memory "${duplicate.id}" (reinforced x${reinforced.reinforceCount}).`,
+          reinforced: true,
+          reinforceCount: reinforced.reinforceCount,
+        };
+      }
       return {
         saved: false,
         status: 'duplicate',
@@ -751,6 +818,8 @@ export class MemoryStore {
       importance: scored.score,
       verified: Boolean(input.verified),
       status: 'active',
+      scope,
+      reinforceCount: existing?.reinforceCount ?? 0,
       source: (input.source ?? 'local').trim() || 'local',
       createdAt: existing?.createdAt ?? nowIso,
       updatedAt: nowIso,
@@ -900,31 +969,117 @@ export class MemoryStore {
     return this.setStatus(id, 'promoted_to_skill', { promotedSkill: trimmed });
   }
 
+  reinforce(id: string): ReinforceMemoryResult {
+    const safeId = assertValidMemoryId(id);
+    const filePath = assertPathWithinRoot(this.markdownDir, `${safeId}.md`);
+    if (!fs.existsSync(filePath)) {
+      throw new Error(`Memory entry "${safeId}" not found.`);
+    }
+    const raw = fs.readFileSync(filePath, 'utf8');
+    assertNoSecretLeak(raw, `memory:${safeId}`);
+    const current = parseMemoryMarkdown(raw, safeId);
+    const nextCount = (current.reinforceCount ?? 0) + 1;
+    const nowIso = new Date().toISOString();
+    const updatedEntry: MemoryEntry = {
+      ...current,
+      id: safeId,
+      reinforceCount: nextCount,
+      updatedAt: nowIso,
+    };
+    const writtenPath = writeMemoryMarkdownAtomic(this.markdownDir, updatedEntry);
+    this.upsertIndexRow(updatedEntry, writtenPath);
+    return {
+      ok: true,
+      id: safeId,
+      reinforceCount: nextCount,
+      entry: updatedEntry,
+      filePath: writtenPath,
+    };
+  }
+
+  private buildScopeClause(
+    rawScope?: string,
+    exactScope = false,
+    columnPrefix = '',
+  ): { clause: string; params: string[]; preferredScope: string | null } {
+    if (!rawScope || !rawScope.trim()) {
+      return { clause: '', params: [], preferredScope: null };
+    }
+    const normalized = normalizeMemoryScope(rawScope);
+    const col = `${columnPrefix}scope`;
+    if (exactScope || normalized === DEFAULT_MEMORY_SCOPE) {
+      return { clause: ` AND ${col} = ?`, params: [normalized], preferredScope: normalized };
+    }
+    return {
+      clause: ` AND ${col} IN (?, ?)`,
+      params: [normalized, DEFAULT_MEMORY_SCOPE],
+      preferredScope: normalized,
+    };
+  }
+
+  private decorateAndRankHit(
+    entry: MemoryEntry,
+    filePath: string,
+    baseScore: number,
+    nowMs: number,
+    preferredScope: string | null,
+  ): MemorySearchHit {
+    const scored = computeEffectiveMemoryScore(
+      {
+        importance: entry.importance,
+        updatedAt: entry.updatedAt,
+        reinforceCount: entry.reinforceCount,
+        verified: entry.verified,
+      },
+      { nowMs },
+    );
+    const scopeBoost =
+      preferredScope && preferredScope !== DEFAULT_MEMORY_SCOPE && entry.scope === preferredScope ? 0.05 : 0;
+    return {
+      entry,
+      score: baseScore,
+      effectiveScore: Math.round(Math.min(1, scored.effectiveScore + scopeBoost) * 1000) / 1000,
+      filePath,
+    };
+  }
+
   private runFtsSearch(
     ftsQuery: string,
     limit: number,
     minImportance: number,
     includeHistory: boolean,
+    scopeFilter: { clause: string; params: string[]; preferredScope: string | null },
+    nowMs: number,
   ): MemorySearchHit[] {
     const statusClause = includeHistory ? '' : " AND m.status = 'active'";
     const rows = this.db
       .prepare(`
         SELECT m.id, m.title, m.tags, m.content, m.importance, m.verified,
-               m.status, m.superseded_by, m.promoted_skill, m.source, m.created_at, m.updated_at, m.file_path,
+               m.status, m.scope, m.reinforce_count, m.superseded_by, m.promoted_skill, m.source, m.created_at, m.updated_at, m.file_path,
                bm25(memory_fts) AS rank
         FROM memory_fts
         JOIN memory_entries m ON m.id = memory_fts.id
-        WHERE memory_fts MATCH ? AND m.importance >= ?${statusClause}
+        WHERE memory_fts MATCH ? AND m.importance >= ?${statusClause}${scopeFilter.clause}
         ORDER BY rank ASC, m.importance DESC, m.updated_at DESC
         LIMIT ?
       `)
-      .all(ftsQuery, minImportance, limit) as unknown as MemoryRow[];
+      .all(ftsQuery, minImportance, ...scopeFilter.params, Math.max(limit, Math.min(200, limit * 3))) as unknown as MemoryRow[];
 
-    return rows.map((row) => ({
-      entry: rowToEntry(row),
-      score: typeof row.rank === 'number' ? row.rank : 0,
-      filePath: row.file_path,
-    }));
+    const hits = rows.map((row) =>
+      this.decorateAndRankHit(
+        rowToEntry(row),
+        row.file_path,
+        typeof row.rank === 'number' ? row.rank : 0,
+        nowMs,
+        scopeFilter.preferredScope,
+      ),
+    );
+    hits.sort((a, b) => {
+      const aWeighted = a.score - (a.effectiveScore ?? 0) * 0.25;
+      const bWeighted = b.score - (b.effectiveScore ?? 0) * 0.25;
+      return aWeighted - bWeighted;
+    });
+    return hits.slice(0, limit);
   }
 
   private runLikeFallback(
@@ -932,6 +1087,8 @@ export class MemoryStore {
     limit: number,
     minImportance: number,
     includeHistory: boolean,
+    scopeFilter: { clause: string; params: string[]; preferredScope: string | null },
+    nowMs: number,
   ): MemorySearchHit[] {
     const trimmed = rawQuery.trim();
     if (!trimmed) return [];
@@ -940,9 +1097,9 @@ export class MemoryStore {
     const rows = this.db
       .prepare(`
         SELECT id, title, tags, content, importance, verified,
-               status, superseded_by, promoted_skill, source, created_at, updated_at, file_path
+               status, scope, reinforce_count, superseded_by, promoted_skill, source, created_at, updated_at, file_path
         FROM memory_entries
-        WHERE importance >= ?${statusClause}
+        WHERE importance >= ?${statusClause}${scopeFilter.clause}
           AND (
             title LIKE ? ESCAPE '\\' OR
             tags LIKE ? ESCAPE '\\' OR
@@ -951,13 +1108,13 @@ export class MemoryStore {
         ORDER BY importance DESC, updated_at DESC
         LIMIT ?
       `)
-      .all(minImportance, pattern, pattern, pattern, limit) as unknown as MemoryRow[];
+      .all(minImportance, ...scopeFilter.params, pattern, pattern, pattern, Math.max(limit, Math.min(200, limit * 3))) as unknown as MemoryRow[];
 
-    return rows.map((row) => ({
-      entry: rowToEntry(row),
-      score: row.importance,
-      filePath: row.file_path,
-    }));
+    const hits = rows.map((row) =>
+      this.decorateAndRankHit(rowToEntry(row), row.file_path, row.importance, nowMs, scopeFilter.preferredScope),
+    );
+    hits.sort((a, b) => (b.effectiveScore ?? 0) - (a.effectiveScore ?? 0) || b.entry.updatedAt.localeCompare(a.entry.updatedAt));
+    return hits.slice(0, limit);
   }
 
   search(
@@ -967,11 +1124,17 @@ export class MemoryStore {
       minImportance?: number;
       includeArchived?: boolean;
       includeHistory?: boolean;
+      scope?: string;
+      exactScope?: boolean;
+      nowMs?: number;
     },
   ): MemorySearchResult {
     const limit = Math.max(1, Math.min(200, opts?.limit ?? 20));
     const minImp = opts?.minImportance ?? 0;
     const includeHistory = Boolean(opts?.includeArchived || opts?.includeHistory);
+    const nowMs = opts?.nowMs ?? Date.now();
+    const scopeFilter = this.buildScopeClause(opts?.scope, Boolean(opts?.exactScope));
+    const ftsScopeFilter = this.buildScopeClause(opts?.scope, Boolean(opts?.exactScope), 'm.');
     const trimmed = rawQuery.trim();
 
     if (!trimmed) {
@@ -979,28 +1142,28 @@ export class MemoryStore {
       const rows = this.db
         .prepare(`
           SELECT id, title, tags, content, importance, verified,
-                 status, superseded_by, promoted_skill, source, created_at, updated_at, file_path
+                 status, scope, reinforce_count, superseded_by, promoted_skill, source, created_at, updated_at, file_path
           FROM memory_entries
-          WHERE importance >= ?${statusClause}
+          WHERE importance >= ?${statusClause}${scopeFilter.clause}
           ORDER BY importance DESC, updated_at DESC
           LIMIT ?
         `)
-        .all(minImp, limit) as unknown as MemoryRow[];
+        .all(minImp, ...scopeFilter.params, Math.max(limit, Math.min(200, limit * 3))) as unknown as MemoryRow[];
+      const hits = rows.map((row) =>
+        this.decorateAndRankHit(rowToEntry(row), row.file_path, row.importance, nowMs, scopeFilter.preferredScope),
+      );
+      hits.sort((a, b) => (b.effectiveScore ?? 0) - (a.effectiveScore ?? 0) || b.entry.updatedAt.localeCompare(a.entry.updatedAt));
       return {
         query: rawQuery,
         strategy: 'recent',
-        hits: rows.map((row) => ({
-          entry: rowToEntry(row),
-          score: row.importance,
-          filePath: row.file_path,
-        })),
+        hits: hits.slice(0, limit),
       };
     }
 
     const andQuery = buildSafeFtsQuery(trimmed, 'AND');
     if (andQuery) {
       try {
-        const andHits = this.runFtsSearch(andQuery, limit, minImp, includeHistory);
+        const andHits = this.runFtsSearch(andQuery, limit, minImp, includeHistory, ftsScopeFilter, nowMs);
         if (andHits.length > 0) {
           return { query: rawQuery, strategy: 'fts5', hits: andHits };
         }
@@ -1009,7 +1172,7 @@ export class MemoryStore {
         if (tokens.length > 1) {
           const orQuery = buildSafeFtsQuery(trimmed, 'OR');
           if (orQuery) {
-            const orHits = this.runFtsSearch(orQuery, limit, minImp, includeHistory);
+            const orHits = this.runFtsSearch(orQuery, limit, minImp, includeHistory, ftsScopeFilter, nowMs);
             if (orHits.length > 0) {
               return { query: rawQuery, strategy: 'fts5_or', hits: orHits };
             }
@@ -1020,7 +1183,7 @@ export class MemoryStore {
         return {
           query: rawQuery,
           strategy: 'like_fallback',
-          hits: this.runLikeFallback(trimmed, limit, minImp, includeHistory),
+          hits: this.runLikeFallback(trimmed, limit, minImp, includeHistory, scopeFilter, nowMs),
         };
       }
     }
@@ -1030,7 +1193,7 @@ export class MemoryStore {
     return {
       query: rawQuery,
       strategy: 'like_fallback',
-      hits: this.runLikeFallback(trimmed, limit, minImp, includeHistory),
+      hits: this.runLikeFallback(trimmed, limit, minImp, includeHistory, scopeFilter, nowMs),
     };
   }
 
@@ -1039,7 +1202,7 @@ export class MemoryStore {
     const row = this.db
       .prepare(`
         SELECT id, title, tags, content, importance, verified,
-               status, superseded_by, promoted_skill, source, created_at, updated_at, file_path
+               status, scope, reinforce_count, superseded_by, promoted_skill, source, created_at, updated_at, file_path
         FROM memory_entries
         WHERE id = ?
       `)
@@ -1049,21 +1212,30 @@ export class MemoryStore {
 
   list(
     limit = 100,
-    opts?: { includeArchived?: boolean; includeHistory?: boolean },
+    opts?: { includeArchived?: boolean; includeHistory?: boolean; scope?: string },
   ): MemoryEntry[] {
     const safeLimit = Math.max(1, Math.min(1000, limit));
     const includeHistory = Boolean(opts?.includeArchived || opts?.includeHistory);
-    const whereClause = includeHistory ? '' : "WHERE status = 'active'";
+    const clauses: string[] = [];
+    const params: Array<string | number> = [];
+    if (!includeHistory) {
+      clauses.push("status = 'active'");
+    }
+    if (opts?.scope?.trim()) {
+      clauses.push('scope = ?');
+      params.push(normalizeMemoryScope(opts.scope));
+    }
+    const whereClause = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
     const rows = this.db
       .prepare(`
         SELECT id, title, tags, content, importance, verified,
-               status, superseded_by, promoted_skill, source, created_at, updated_at, file_path
+               status, scope, reinforce_count, superseded_by, promoted_skill, source, created_at, updated_at, file_path
         FROM memory_entries
         ${whereClause}
         ORDER BY importance DESC, updated_at DESC
         LIMIT ?
       `)
-      .all(safeLimit) as unknown as MemoryRow[];
+      .all(...params, safeLimit) as unknown as MemoryRow[];
     return rows.map((row) => rowToEntry(row));
   }
 

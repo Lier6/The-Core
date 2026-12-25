@@ -9,6 +9,9 @@ import {
 export const MEMORY_STATUSES = ['active', 'archived', 'superseded', 'promoted_to_skill'] as const;
 export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
 
+export const DEFAULT_MEMORY_SCOPE = 'global';
+export const VALID_MEMORY_SCOPE_RE = /^(global|project:[a-z0-9][a-z0-9._-]{0,63})$/;
+
 export interface MemoryEntry {
   id: string;
   title: string;
@@ -16,12 +19,29 @@ export interface MemoryEntry {
   importance: number;
   verified: boolean;
   status?: MemoryStatus;
+  scope?: string;
+  reinforceCount?: number;
   supersededBy?: string;
   promotedSkill?: string;
   source: string;
   createdAt: string;
   updatedAt: string;
   content: string;
+}
+
+export function normalizeMemoryScope(raw?: string): string {
+  if (raw === undefined || raw === null) return DEFAULT_MEMORY_SCOPE;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed === DEFAULT_MEMORY_SCOPE) return DEFAULT_MEMORY_SCOPE;
+  if (trimmed.includes('..') || trimmed.includes('/') || trimmed.includes('\\')) {
+    throw new Error(`Invalid memory scope "${raw}". Expected "global" or "project:<slug>".`);
+  }
+  const normalized = trimmed.startsWith('project:') ? trimmed : `project:${trimmed}`;
+  assertNoSecretLeak(normalized, 'memory.scope');
+  if (!VALID_MEMORY_SCOPE_RE.test(normalized)) {
+    throw new Error(`Invalid memory scope "${raw}". Expected "global" or "project:<slug>".`);
+  }
+  return normalized;
 }
 
 export function normalizeMemoryStatus(raw?: string): MemoryStatus {
@@ -75,6 +95,11 @@ export function serializeMemoryMarkdown(entry: MemoryEntry): string {
   const id = assertValidMemoryId(entry.id);
   const tagsYaml = `[${entry.tags.map((t) => `"${escapeYamlString(t.trim())}"`).join(', ')}]`;
   const status = normalizeMemoryStatus(entry.status);
+  const scope = normalizeMemoryScope(entry.scope);
+  const reinforceCount =
+    typeof entry.reinforceCount === 'number' && Number.isFinite(entry.reinforceCount) && entry.reinforceCount > 0
+      ? Math.floor(entry.reinforceCount)
+      : 0;
   const supersededBy = entry.supersededBy?.trim();
   const promotedSkill = entry.promotedSkill?.trim();
   const lines = [
@@ -85,6 +110,8 @@ export function serializeMemoryMarkdown(entry: MemoryEntry): string {
     `importance: ${entry.importance}`,
     `verified: ${entry.verified ? 'true' : 'false'}`,
     `status: "${status}"`,
+    ...(scope !== DEFAULT_MEMORY_SCOPE ? [`scope: "${escapeYamlString(scope)}"`] : []),
+    ...(reinforceCount > 0 ? [`reinforceCount: ${reinforceCount}`] : []),
     ...(supersededBy ? [`supersededBy: "${escapeYamlString(supersededBy)}"`] : []),
     ...(promotedSkill ? [`promotedSkill: "${escapeYamlString(promotedSkill)}"`] : []),
     `source: "${escapeYamlString(entry.source)}"`,
@@ -147,6 +174,19 @@ export function parseMemoryMarkdown(raw: string, fallbackId?: string): MemoryEnt
   const importance = Number.isFinite(parsedImp) ? Math.max(0, Math.min(1, parsedImp)) : 0.5;
   const verified = meta.verified ? meta.verified.trim().toLowerCase() === 'true' : false;
   const status = normalizeMemoryStatus(meta.status ? unquoteYamlString(meta.status) : undefined);
+  const rawScope = meta.scope ? unquoteYamlString(meta.scope) : undefined;
+  let scope = DEFAULT_MEMORY_SCOPE;
+  if (rawScope) {
+    try {
+      scope = normalizeMemoryScope(rawScope);
+    } catch {
+      scope = DEFAULT_MEMORY_SCOPE;
+    }
+  }
+  const rawReinforce = meta.reinforceCount ?? meta.reinforce_count;
+  const parsedReinforce = rawReinforce !== undefined ? Number(rawReinforce) : 0;
+  const reinforceCount =
+    Number.isFinite(parsedReinforce) && parsedReinforce > 0 ? Math.floor(parsedReinforce) : 0;
   const rawSupersededBy = meta.supersededBy ?? meta.superseded_by;
   const supersededBy = rawSupersededBy ? unquoteYamlString(rawSupersededBy).trim() : '';
   const rawPromotedSkill = meta.promotedSkill ?? meta.promoted_skill;
@@ -163,6 +203,8 @@ export function parseMemoryMarkdown(raw: string, fallbackId?: string): MemoryEnt
     importance,
     verified,
     status,
+    scope,
+    reinforceCount,
     ...(supersededBy ? { supersededBy } : {}),
     ...(promotedSkill ? { promotedSkill } : {}),
     source,

@@ -28,6 +28,8 @@ export interface HandoffMemoryHit {
   title: string;
   tags: string[];
   importance: number;
+  effectiveScore?: number;
+  scope?: string;
   verified: boolean;
   updatedAt: string;
   filePath: string;
@@ -75,6 +77,7 @@ export interface HandoffOptions {
   configPath?: string;
   tier?: TierName;
   query?: string;
+  scope?: string;
   limit?: number;
   compact?: boolean;
   maxChars?: number;
@@ -187,12 +190,17 @@ export function buildHandoff(opts: HandoffOptions): HandoffPayload {
       .get() as { cnt: number } | undefined;
     const totalCount = countRow?.cnt ?? 0;
 
-    const searchResult = memoryStore.search(query, { limit });
+    const searchResult = memoryStore.search(query, {
+      limit,
+      ...(opts.scope ? { scope: opts.scope } : {}),
+    });
     const hits: HandoffMemoryHit[] = searchResult.hits.map((h) => ({
       id: h.entry.id,
       title: h.entry.title,
       tags: h.entry.tags,
       importance: h.entry.importance,
+      ...(h.effectiveScore !== undefined ? { effectiveScore: h.effectiveScore } : {}),
+      ...(h.entry.scope && h.entry.scope !== 'global' ? { scope: h.entry.scope } : {}),
       verified: h.entry.verified,
       updatedAt: h.entry.updatedAt,
       filePath: h.filePath,

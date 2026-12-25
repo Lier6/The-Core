@@ -11,7 +11,8 @@
 
 **the Core** turns everyday debugging and repository exploration into durable, auditable knowledge without pulling in external frameworks or databases:
 
-- **Markdown SSOT + Rebuildable FTS5 Search:** Lessons are saved as plain Markdown files (`data/memory/<id>.md`) with importance scores and indexed into `node:sqlite` FTS5 (BM25) with safe query escaping and SQL `LIKE` fallback. The SQLite index is 100% rebuildable from Markdown.
+- **Markdown SSOT + Rebuildable FTS5 Search:** Lessons are saved as plain Markdown files (`data/memory/<id>.md`) with importance scores, **project scoping** (`global` or `project:<slug>`), **temporal decay**, and **reinforcement scoring**, indexed into `node:sqlite` FTS5 (BM25) with safe query escaping and SQL `LIKE` fallback. The SQLite index is 100% rebuildable from Markdown.
+- **Dual-Memory Separation:** **the Core** stores verified technical/code lessons only (scoped so projects never cross-contaminate `skills propose`). When paired with **the Assistant**, personal preferences, habits, `MEMORY.md`, and FTS5 session recall stay separate inside **the Assistant** (`~/.the-assistant/`).
 - **Explicit Lesson Lifecycle:** Entries transition cleanly across `active`, `archived`, `superseded`, and `promoted_to_skill` — never silently hard-deleted.
 - **Skill Candidate Pipeline:** Groups verified active lessons into draft `SKILL.md` candidates (`skills propose`), tracks review status (`pending` / `approved` / `rejected`), and enforces strict path/symlink/secret permission gates.
 - **Hot-Repo Radar Extraction:** Scans configured open-source topics read-only, sanitizes untrusted README content against prompt injection and secret leaks, and emits structured learning candidates.

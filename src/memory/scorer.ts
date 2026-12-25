@@ -83,3 +83,72 @@ export function scoreImportance(input: ImportanceInput): ImportanceResult {
     },
   };
 }
+
+export const DEFAULT_DECAY_HALF_LIFE_DAYS = 90;
+export const DEFAULT_DECAY_FLOOR = 0.35;
+export const MAX_REINFORCEMENT_BONUS = 0.25;
+
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Computes exponential temporal decay in [floor, 1] from an entry's updatedAt timestamp.
+ */
+export function computeTemporalDecayMultiplier(
+  updatedAt: string,
+  nowMs = Date.now(),
+  halfLifeDays = DEFAULT_DECAY_HALF_LIFE_DAYS,
+  floor = DEFAULT_DECAY_FLOOR,
+): number {
+  const updatedMs = Date.parse(updatedAt);
+  if (!Number.isFinite(updatedMs) || !Number.isFinite(nowMs) || halfLifeDays <= 0) {
+    return 1;
+  }
+  const ageDays = (nowMs - updatedMs) / MS_PER_DAY;
+  if (ageDays <= 0) {
+    return 1;
+  }
+  const clampedFloor = clamp01(floor);
+  return round3(Math.max(clampedFloor, Math.pow(0.5, ageDays / halfLifeDays)));
+}
+
+export interface EffectiveMemoryScoreResult {
+  effectiveScore: number;
+  decayMultiplier: number;
+  reinforcementBonus: number;
+}
+
+/**
+ * Combines base importance with temporal decay and logarithmic reinforcement bonus.
+ */
+export function computeEffectiveMemoryScore(
+  input: {
+    importance: number;
+    updatedAt: string;
+    reinforceCount?: number;
+    verified?: boolean;
+  },
+  opts?: {
+    nowMs?: number;
+    halfLifeDays?: number;
+    floor?: number;
+  },
+): EffectiveMemoryScoreResult {
+  const decayMultiplier = computeTemporalDecayMultiplier(
+    input.updatedAt,
+    opts?.nowMs ?? Date.now(),
+    opts?.halfLifeDays ?? DEFAULT_DECAY_HALF_LIFE_DAYS,
+    opts?.floor ?? DEFAULT_DECAY_FLOOR,
+  );
+  const count =
+    typeof input.reinforceCount === 'number' && Number.isFinite(input.reinforceCount) && input.reinforceCount > 0
+      ? Math.floor(input.reinforceCount)
+      : 0;
+  const reinforcementBonus = round3(Math.min(MAX_REINFORCEMENT_BONUS, Math.log1p(count) * 0.12));
+  const baseImportance = clamp01(input.importance);
+  const effectiveScore = round3(clamp01(baseImportance * decayMultiplier + reinforcementBonus));
+  return {
+    effectiveScore,
+    decayMultiplier,
+    reinforcementBonus,
+  };
+}
