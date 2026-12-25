@@ -34,17 +34,17 @@ Cấu hình ưu tiên capability trong `config/routing.local.json` (`routing.cap
 
 ### Ưu điểm
 - **0 npm dependency trên Node.js >=24:** Runtime native (`node:sqlite`, TS strip-types) giảm tối đa bề mặt tấn công, chạy mượt trên Linux server / homelab / VPS cấu hình vừa phải.
-- **Vòng lặp tự học tích lũy:** Kết hợp bài học Markdown, FTS5 BM25, dynamic skill qua duyệt tay và radar khảo sát repo hai lớp sandbox.
-- **Dùng lẻ hoặc ghép cặp linh hoạt:** **the Core** không chứa daemon nền, chat bot, cron hay HTTP proxy/gateway — có thể dùng độc lập trong terminal/IDE hoặc ghép **the Assistant** để điều phối Discord HITL outbound-only.
-- **An toàn fail-closed & bảo vệ quota:** Chặn ghi đè `.env`/secret, symlink thoát biên và rò rỉ dữ liệu nhạy cảm; tách riêng lỗi `429` tạm thời với cạn quota tài khoản.
+- **Vòng lặp tự học tích lũy & Dual-Memory:** Kết hợp bài học Markdown có `scope` theo project, temporal decay/reinforcement, FTS5 BM25 (tách biệt với `MEMORY.md`/`/recall` cá nhân ở **the Assistant**), dynamic skill qua duyệt tay và radar khảo sát repo hai lớp sandbox.
+- **Dùng lẻ hoặc ghép cặp linh hoạt:** **the Core** không chứa daemon nền, chat bot, cron hay HTTP proxy/gateway — có thể dùng độc lập trong terminal/IDE hoặc ghép **the Assistant** để điều phối Discord HITL outbound-only (không mở port public; Fleet opt-in chỉ bind cục bộ/mạng riêng kèm token).
+- **An toàn fail-closed, chia bậc tải & bảo vệ quota:** Chặn ghi đè `.env`/secret, symlink thoát biên và rò rỉ dữ liệu nhạy cảm; định tuyến 16 chiều (`tier_first`/`capability_first`), chia pha 0-token `Architect -> Worker` và tách riêng lỗi `429` tạm thời với cạn quota tài khoản.
 - **Tách bạch 2 repo MIT:** **the Assistant** chỉ gọi **the Core** qua CLI `--json`, không import nội bộ.
 
 ### Khuyết điểm / Đánh đổi
-- **Chưa có GUI xem diff trực quan:** Khi ghép **the Assistant**, review code diễn ra qua Discord thread, `/worktree action:inspect` hoặc terminal thay vì trình soạn thảo desktop.
+- **Chưa có GUI xem diff trực quan:** Khi ghép **the Assistant**, review diff diễn ra qua Discord thread, `/worktree action:inspect` hoặc terminal thay vì trình soạn thảo desktop.
 - **Cần Node.js >=24 & CLI tự trang bị:** **the Core** không kèm SDK hay inference host; muốn chạy tự động đầy đủ cần CLI bên ngoài (`agy`, tùy chọn `claude`/`codex`) và tài khoản/API key riêng, kèm kiểm tra smoke định kỳ khi upstream đổi flag.
-- **Thiết lập ban đầu cho điều phối từ xa:** Dùng lẻ **the Core** rất nhanh, nhưng bật **the Assistant** từ xa đòi hỏi bot/guild Discord, allowlist user ID và harden systemd/env.
+- **Thiết lập ban đầu cho điều phối từ xa:** Dùng lẻ **the Core** rất nhanh, nhưng bật **the Assistant** từ xa đòi hỏi bot/guild Discord, allowlist user ID, harden systemd/env (và cấu hình thêm agent/token nếu bật Fleet).
 - **Tối ưu cho 1 người / nhóm nhỏ:** Dùng Markdown + SQLite cục bộ, không hướng tới dịch vụ cloud đa người thuê hay pipeline no-code.
-- **Cần kỷ luật lọc bộ nhớ:** Giữ chất lượng tra cứu xuyên dự án đòi hỏi gắn tag chuẩn và bảo trì `archive` / `supersede` định kỳ.
+- **Bộ nhớ vẫn cần kỷ luật bảo trì:** Dù `scope` theo project, Dual-Memory và temporal decay đã giảm đáng kể nhiễu xuyên dự án, vẫn cần định kỳ `archive` / `supersede` / `promote` bài học và giữ `MEMORY.md` gọn nhẹ.
 
 ## Ranh giới 3 lớp
 
