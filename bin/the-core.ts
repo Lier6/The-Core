@@ -549,7 +549,14 @@ function cmdMemory(args: string[]): number {
             .filter(Boolean)
         : [];
       const verified = rest.includes('--verified');
-      const result = store.save({ title, content, tags, verified });
+      const scope = getFlagValue(rest, '--scope');
+      const result = store.save({
+        title,
+        content,
+        tags,
+        verified,
+        ...(scope ? { scope } : {}),
+      });
       const safeResult = redactDiagnosticUnknown({
         ok: result.saved,
         ...result,
@@ -568,7 +575,7 @@ function cmdMemory(args: string[]): number {
       const queryParts: string[] = [];
       for (let i = 0; i < rest.length; i++) {
         const arg = rest[i];
-        if (arg === '--root' || arg === '--limit' || arg === '--max-chars') {
+        if (arg === '--root' || arg === '--limit' || arg === '--max-chars' || arg === '--scope') {
           i++;
           continue;
         }
@@ -576,9 +583,11 @@ function cmdMemory(args: string[]): number {
           arg.startsWith('--root=') ||
           arg.startsWith('--limit=') ||
           arg.startsWith('--max-chars=') ||
+          arg.startsWith('--scope=') ||
           arg === '--json' ||
           arg === '--include-archived' ||
           arg === '--include-history' ||
+          arg === '--exact-scope' ||
           arg === '--compact'
         ) {
           continue;
@@ -588,6 +597,8 @@ function cmdMemory(args: string[]): number {
       const query = queryParts.join(' ');
       const limitRaw = getFlagValue(rest, '--limit');
       const limit = limitRaw ? Number(limitRaw) : 20;
+      const scope = getFlagValue(rest, '--scope');
+      const exactScope = rest.includes('--exact-scope');
       const includeArchived = rest.includes('--include-archived');
       const includeHistory = rest.includes('--include-history');
       const compactFlag = rest.includes('--compact');
@@ -599,6 +610,8 @@ function cmdMemory(args: string[]): number {
         limit: Number.isInteger(limit) && limit > 0 ? limit : 20,
         includeArchived,
         includeHistory,
+        ...(scope ? { scope } : {}),
+        ...(exactScope ? { exactScope: true } : {}),
       });
 
       if (asJson) {
@@ -681,6 +694,7 @@ function cmdSkills(args: string[]): number {
   if (sub === 'propose') {
     const rootDir = getFlagValue(rest, '--root') ?? PROJECT_ROOT;
     const tag = getFlagValue(rest, '--tag');
+    const scope = getFlagValue(rest, '--scope');
     const lessonRaw = getFlagValue(rest, '--lesson');
     const lessonIds = lessonRaw
       ? lessonRaw
@@ -705,6 +719,7 @@ function cmdSkills(args: string[]): number {
       proposeSkillCandidates({
         rootDir,
         ...(tag ? { tag } : {}),
+        ...(scope ? { scope } : {}),
         ...(lessonIds && lessonIds.length > 0 ? { lessonIds } : {}),
         ...(slug ? { slug } : {}),
         ...(minLessons !== undefined ? { minLessons } : {}),
@@ -921,6 +936,7 @@ function cmdHandoff(args: string[]): number {
     );
   }
   const query = getFlagValue(args, '--query') ?? '';
+  const scope = getFlagValue(args, '--scope');
   const limitRaw = getFlagValue(args, '--limit');
   let limit = 5;
   if (limitRaw !== undefined) {
@@ -942,6 +958,7 @@ function cmdHandoff(args: string[]): number {
       ...(skillsRoot ? { skillRoots: [skillsRoot] } : {}),
       tier: tierRaw as TierName,
       query,
+      ...(scope ? { scope } : {}),
       limit,
       ...(wantsCompact ? { compact: true, maxChars } : {}),
     }),
@@ -981,14 +998,18 @@ function cmdLearning(args: string[]): number {
           .filter(Boolean)
       : [];
     const verified = rest.includes('--verified');
+    const reinforceOnDuplicate = rest.includes('--reinforce-on-duplicate');
     const id = getFlagValue(rest, '--id');
     const source = getFlagValue(rest, '--source');
+    const scope = getFlagValue(rest, '--scope');
 
     const store = new MemoryStore({ rootDir });
     try {
       const result = store.save({
         ...(id ? { id } : {}),
         ...(source ? { source } : {}),
+        ...(scope ? { scope } : {}),
+        ...(reinforceOnDuplicate ? { reinforceOnDuplicate: true } : {}),
         title,
         content,
         tags,
@@ -1012,6 +1033,43 @@ function cmdLearning(args: string[]): number {
         console.log(`SKIPPED importance=${safeResult.importance} reason=${safeResult.reason}`);
       }
       return safeResult.status === 'skipped' ? 1 : 0;
+    } finally {
+      store.close();
+    }
+  }
+
+  if (sub === 'reinforce') {
+    const flagId = getFlagValue(rest, '--id');
+    const positionalArgs: string[] = [];
+    for (let i = 0; i < rest.length; i++) {
+      const arg = rest[i];
+      if (arg === '--id' || arg === '--root') {
+        i++;
+        continue;
+      }
+      if (arg.startsWith('--id=') || arg.startsWith('--root=') || arg === '--json') {
+        continue;
+      }
+      if (!arg.startsWith('--')) {
+        positionalArgs.push(arg);
+      }
+    }
+    const id = flagId ?? positionalArgs[0];
+    if (!id) {
+      throw new CliUsageError(
+        'Usage: node bin/the-core.ts learning reinforce <id> [--id <id>] [--root <dir>] [--json]',
+      );
+    }
+    const store = new MemoryStore({ rootDir });
+    try {
+      const res = store.reinforce(id);
+      const safeRes = redactDiagnosticUnknown(res) as typeof res;
+      if (asJson) {
+        console.log(JSON.stringify(safeRes, null, 2));
+      } else {
+        console.log(`REINFORCED id=${safeRes.id} count=${safeRes.reinforceCount}`);
+      }
+      return 0;
     } finally {
       store.close();
     }

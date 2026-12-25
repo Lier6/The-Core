@@ -1,16 +1,25 @@
 export {
   assertValidMemoryId,
+  DEFAULT_MEMORY_SCOPE,
   MEMORY_STATUSES,
+  normalizeMemoryScope,
   normalizeMemoryStatus,
   parseMemoryMarkdown,
   serializeMemoryMarkdown,
   slugifyId,
+  VALID_MEMORY_SCOPE_RE,
   writeMemoryMarkdownAtomic,
   type MemoryEntry,
   type MemoryStatus,
 } from './markdown.ts';
 export {
+  computeEffectiveMemoryScore,
+  computeTemporalDecayMultiplier,
+  DEFAULT_DECAY_FLOOR,
+  DEFAULT_DECAY_HALF_LIFE_DAYS,
+  MAX_REINFORCEMENT_BONUS,
   scoreImportance,
+  type EffectiveMemoryScoreResult,
   type ImportanceInput,
   type ImportanceResult,
 } from './scorer.ts';
@@ -29,6 +38,7 @@ export {
   type MemorySearchResult,
   type MemoryStoreOptions,
   type RebuildResult,
+  type ReinforceMemoryResult,
   type SaveMemoryInput,
   type SaveMemoryResult,
   type SearchStrategy,

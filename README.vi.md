@@ -11,7 +11,8 @@
 
 **the Core** chuyển hóa kinh nghiệm sửa lỗi và khảo sát repo hàng ngày thành tri thức bền vững, dễ kiểm toán mà không cần framework hay database bên ngoài:
 
-- **Markdown SSOT + Tìm kiếm FTS5 rebuild được:** Bài học lưu dạng Markdown thuần (`data/memory/<id>.md`) kèm điểm quan trọng và chỉ mục `node:sqlite` FTS5 (BM25) có escape an toàn cùng fallback SQL `LIKE`. Chỉ mục SQLite rebuild được 100% từ Markdown.
+- **Markdown SSOT + Tìm kiếm FTS5 rebuild được:** Bài học lưu dạng Markdown thuần (`data/memory/<id>.md`) kèm điểm quan trọng, **phân tách phạm vi `scope`** (`global` hoặc `project:<slug>`), **temporal decay** (tự giảm nhẹ trọng số theo thời gian) và **reinforcement** (tăng điểm khi tái xác thực), lập chỉ mục `node:sqlite` FTS5 (BM25) có escape an toàn cùng fallback SQL `LIKE`. Chỉ mục SQLite rebuild được 100% từ Markdown.
+- **Kiến trúc Dual-Memory:** **the Core** chỉ giữ tri thức kỹ thuật/code đã kiểm chứng (tách theo project để `skills propose` không gom nhầm xuyên repo). Khi ghép với **the Assistant**, thói quen cá nhân, `MEMORY.md` và tìm kiếm hội thoại cũ (FTS5 recall) nằm hoàn toàn riêng ở **the Assistant** (`~/.the-assistant/`).
 - **Vòng đời bài học rõ ràng:** Trạng thái `active`, `archived`, `superseded`, `promoted_to_skill` — không bao giờ xóa cứng âm thầm.
 - **Quy trình đề xuất Skill Candidate:** Gom các bài học active đã xác thực thành bản nháp `SKILL.md` (`skills propose`), theo dõi duyệt (`pending` / `approved` / `rejected`) kèm permission gate nghiêm ngặt.
 - **Trích xuất Hot-Repo Radar:** Quét chỉ-đọc các chủ đề mã nguồn mở cấu hình sẵn, khử độc nội dung README không tin cậy (chặn prompt injection/lộ secret) và xuất ứng viên học tập có cấu trúc.

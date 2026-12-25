@@ -4,6 +4,7 @@ import path from 'node:path';
 import {
   computeMemoryContentHash,
   MemoryStore,
+  normalizeMemoryScope,
   normalizeMemoryStatus,
   slugifyId,
   type MemoryEntry,
@@ -84,6 +85,7 @@ export interface SkillCandidateRecord {
   description: string;
   lang?: SkillCandidateLang;
   status: SkillCandidateStatus;
+  scope?: string;
   fingerprint: string;
   sourceLessonIds: string[];
   lessonCount: number;
@@ -103,6 +105,7 @@ export interface SkillCandidateRecord {
 export interface ProposeSkillCandidatesOptions {
   rootDir: string;
   tag?: string;
+  scope?: string;
   lessonIds?: readonly string[];
   slug?: string;
   minLessons?: number;
@@ -626,6 +629,7 @@ function writeFileAtomic(filePath: string, content: string): void {
 
 interface LessonCluster {
   topicTag: string;
+  scope: string;
   lessons: MemoryEntry[];
 }
 
@@ -681,7 +685,9 @@ function clusterVerifiedLessons(
     const topicTag = opts.tag?.trim()
       ? normalizeTag(opts.tag)
       : (rankedTags[0]?.[0] ?? selected[0].id);
-    return [{ topicTag, lessons: selected }];
+    const scopes = new Set(selected.map((l) => normalizeMemoryScope(l.scope)));
+    const scope = scopes.size === 1 ? [...scopes][0]! : 'global';
+    return [{ topicTag, scope, lessons: selected }];
   }
 
   if (opts.tag && opts.tag.trim()) {
@@ -692,40 +698,44 @@ function clusterVerifiedLessons(
     if (matching.length < opts.minLessons) {
       return [];
     }
-    return [{ topicTag: targetTag, lessons: matching }];
+    const scopes = new Set(matching.map((l) => normalizeMemoryScope(l.scope)));
+    const scope = scopes.size === 1 ? [...scopes][0]! : 'global';
+    return [{ topicTag: targetTag, scope, lessons: matching }];
   }
 
-  // Automatic deterministic clustering by highest-frequency specific tag.
-  const tagToLessons = new Map<string, MemoryEntry[]>();
+  // Automatic deterministic clustering partitioned by (scope, specific tag) so project scopes never cross-merge.
+  const bucketToLessons = new Map<string, { scope: string; tag: string; lessons: MemoryEntry[] }>();
   for (const lesson of activeVerified) {
+    const scope = normalizeMemoryScope(lesson.scope);
     const uniqueTags = new Set<string>(lesson.tags.map(normalizeTag).filter(Boolean));
     for (const tag of uniqueTags) {
-      const bucket = tagToLessons.get(tag) ?? [];
-      bucket.push(lesson);
-      tagToLessons.set(tag, bucket);
+      const key = `${scope}::${tag}`;
+      const bucket = bucketToLessons.get(key) ?? { scope, tag, lessons: [] };
+      bucket.lessons.push(lesson);
+      bucketToLessons.set(key, bucket);
     }
   }
 
-  const orderedTags = [...tagToLessons.entries()]
-    .filter(([, lessons]) => lessons.length >= opts.minLessons)
+  const orderedBuckets = [...bucketToLessons.values()]
+    .filter((b) => b.lessons.length >= opts.minLessons)
     .sort((a, b) => {
-      const aStop = GENERIC_CLUSTER_STOP_TAGS.has(a[0]) ? 1 : 0;
-      const bStop = GENERIC_CLUSTER_STOP_TAGS.has(b[0]) ? 1 : 0;
+      const aStop = GENERIC_CLUSTER_STOP_TAGS.has(a.tag) ? 1 : 0;
+      const bStop = GENERIC_CLUSTER_STOP_TAGS.has(b.tag) ? 1 : 0;
       if (aStop !== bStop) return aStop - bStop;
-      return b[1].length - a[1].length || a[0].localeCompare(b[0]);
+      return b.lessons.length - a.lessons.length || a.scope.localeCompare(b.scope) || a.tag.localeCompare(b.tag);
     });
 
   const assigned = new Set<string>();
   const clusters: LessonCluster[] = [];
 
-  for (const [tag, bucket] of orderedTags) {
-    const remaining = bucket.filter((l) => !assigned.has(l.id));
+  for (const bucket of orderedBuckets) {
+    const remaining = bucket.lessons.filter((l) => !assigned.has(l.id));
     if (remaining.length < opts.minLessons) continue;
     remaining.sort((a, b) => a.id.localeCompare(b.id));
     for (const l of remaining) {
       assigned.add(l.id);
     }
-    clusters.push({ topicTag: tag, lessons: remaining });
+    clusters.push({ topicTag: bucket.tag, scope: bucket.scope, lessons: remaining });
   }
 
   return clusters;
@@ -789,12 +799,17 @@ export function proposeSkillCandidates(
     throw new Error('Flag --slug requires --tag or --lesson so it targets a single cluster.');
   }
 
+  const scopeFilter = opts.scope?.trim() ? normalizeMemoryScope(opts.scope) : undefined;
   let activeVerified: MemoryEntry[] = [];
   const store = new MemoryStore({ rootDir });
   try {
     activeVerified = store
       .list(1000)
-      .filter((entry) => normalizeMemoryStatus(entry.status) === 'active' && entry.verified);
+      .filter((entry) => {
+        if (normalizeMemoryStatus(entry.status) !== 'active' || !entry.verified) return false;
+        if (scopeFilter && normalizeMemoryScope(entry.scope) !== scopeFilter) return false;
+        return true;
+      });
   } finally {
     store.close();
   }
@@ -816,7 +831,12 @@ export function proposeSkillCandidates(
   const candidates: SkillCandidateRecord[] = [];
 
   for (const cluster of clusters) {
-    const slug = deriveCandidateSlug(cluster.topicTag, opts.slug);
+    const scopePrefix = cluster.scope.startsWith('project:')
+      ? `${slugifyId(cluster.scope.slice('project:'.length))}-`
+      : '';
+    const slug = opts.slug?.trim()
+      ? deriveCandidateSlug(cluster.topicTag, opts.slug)
+      : deriveCandidateSlug(`${scopePrefix}${cluster.topicTag}`);
     const candidateDir = assertPathWithinRoot(candidatesDir, slug, {
       resolveSymlinks: fs.existsSync(path.join(candidatesDir, slug)),
     });
@@ -898,6 +918,7 @@ export function proposeSkillCandidates(
       description,
       lang,
       status: 'pending',
+      ...(cluster.scope !== 'global' ? { scope: cluster.scope } : {}),
       fingerprint,
       sourceLessonIds,
       lessonCount: sourceLessonIds.length,
