@@ -197,6 +197,60 @@ export class GroupCircuitBreaker {
     return { ...this.policy };
   }
 
+  peekCanExecute(groupId: string): CanExecuteResult {
+    const rec = this.states.get(groupId);
+    if (!rec || rec.state === 'CLOSED') {
+      return {
+        allowed: true,
+        state: 'CLOSED',
+        isProbe: false,
+        retryAfterMs: 0,
+        failureKind: null,
+      };
+    }
+
+    const now = this.nowFn();
+    if (rec.state === 'OPEN') {
+      const openedAt = rec.openedAtMs ?? now;
+      const elapsed = Math.max(0, now - openedAt);
+      if (elapsed < rec.cooldownMs) {
+        return {
+          allowed: false,
+          state: 'OPEN',
+          isProbe: false,
+          retryAfterMs: rec.cooldownMs - elapsed,
+          failureKind: rec.failureKind,
+        };
+      }
+      return {
+        allowed: true,
+        state: 'HALF_OPEN',
+        isProbe: true,
+        retryAfterMs: 0,
+        failureKind: rec.failureKind,
+      };
+    }
+
+    const currentProbes = this.activeProbes.get(groupId) ?? 0;
+    if (currentProbes >= this.policy.halfOpenMaxProbes) {
+      return {
+        allowed: false,
+        state: 'HALF_OPEN',
+        isProbe: false,
+        retryAfterMs: 1_000,
+        failureKind: rec.failureKind,
+      };
+    }
+
+    return {
+      allowed: true,
+      state: 'HALF_OPEN',
+      isProbe: true,
+      retryAfterMs: 0,
+      failureKind: rec.failureKind,
+    };
+  }
+
   canExecute(groupId: string): CanExecuteResult {
     const rec = this.getOrCreate(groupId);
     const now = this.nowFn();

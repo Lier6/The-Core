@@ -4,6 +4,7 @@ export type AutoRouteDimensionKey =
   | 'reasoningMarkers'
   | 'codePresence'
   | 'multiStepPatterns'
+  | 'scopeBreadth'
   | 'technicalTerms'
   | 'tokenCount'
   | 'agenticTask'
@@ -23,8 +24,19 @@ export type AutoRouteTaskKind =
   | 'code_agent'
   | 'reasoning_arch';
 
+export type AutoRouteLoadLevel = 'NHE' | 'VUA' | 'NANG';
+
+export type AutoRouteCategory =
+  | 'quick_lookup'
+  | 'targeted_edit'
+  | 'feature_impl'
+  | 'review_audit'
+  | 'architecture_orchestration';
+
 export interface AutoRouteClassification {
   recommendedTier: TierName;
+  loadLevel: AutoRouteLoadLevel;
+  category: AutoRouteCategory;
   confidence: number;
   score: number;
   taskKind: AutoRouteTaskKind;
@@ -34,17 +46,18 @@ export interface AutoRouteClassification {
 }
 
 const DIMENSION_WEIGHTS: Record<AutoRouteDimensionKey, number> = {
-  reasoningMarkers: 0.18,
-  codePresence: 0.15,
-  multiStepPatterns: 0.12,
-  technicalTerms: 0.10,
-  tokenCount: 0.08,
+  reasoningMarkers: 0.17,
+  codePresence: 0.14,
+  multiStepPatterns: 0.11,
+  scopeBreadth: 0.10,
+  technicalTerms: 0.09,
+  tokenCount: 0.07,
   agenticTask: 0.07,
   constraintCount: 0.05,
-  questionComplexity: 0.05,
+  questionComplexity: 0.04,
   domainSpecificity: 0.05,
   imperativeVerbs: 0.04,
-  outputFormat: 0.03,
+  outputFormat: 0.02,
   referenceComplexity: 0.03,
   negationComplexity: 0.02,
   creativeMarkers: 0.02,
@@ -54,7 +67,7 @@ const DIMENSION_WEIGHTS: Record<AutoRouteDimensionKey, number> = {
 const TIER_THRESHOLDS = {
   fastMax: 0.16,
   lowMax: 0.34,
-  mediumMax: 0.58,
+  mediumMax: 0.56,
 } as const;
 
 const REASONING_PATTERNS: readonly RegExp[] = [
@@ -71,19 +84,38 @@ const REASONING_PATTERNS: readonly RegExp[] = [
   /\bdistributed\b/i,
   /\bconcurrency\b/i,
   /\brace condition\b/i,
+  /\bdeadlock\b/i,
+  /\bmemory leak\b/i,
+  /\bbottleneck\b/i,
+  /\bidempoten(?:t|cy)\b/i,
+  /\bbackward[- ]compatible\b/i,
   /\bfail-closed\b/i,
-  /kiến trúc/i,
-  /thiết kế/i,
-  /bảo mật/i,
-  /phân tích sâu/i,
-  /tái cấu trúc/i,
-  /đánh đổi/i,
-  /nguyên nhân gốc/i,
-  /chốt quyết định/i,
-  /xung đột/i,
+  /\borchestrat(?:e|or|ion)\b/i,
+  /\bload[- ]tier(?:ing)?\b/i,
+  /\btask decomposition\b/i,
+  /\bmodel routing\b/i,
+  /\bmodel selection\b/i,
+  /kiến trúc|\bkien truc\b/i,
+  /thiết kế|\bthiet ke\b/i,
+  /bảo mật|\bbao mat\b/i,
+  /phân tích sâu|\bphan tich sau\b/i,
+  /tái cấu trúc|\btai cau truc\b/i,
+  /đánh đổi|\bdanh doi\b/i,
+  /nguyên nhân gốc|\bnguyen nhan goc\b/i,
+  /chốt quyết định|\bchot quyet dinh\b/i,
+  /phân bậc tải|\bphan bac tai\b/i,
+  /chia bậc tải|\bchia bac tai\b/i,
+  /phân tầng|\bphan tang\b/i,
+  /chọn model|\bchon model\b/i,
+  /điều phối|\bdieu phoi\b/i,
+  /rà soát|\bra soat\b/i,
+  /rà lại|\bra lai\b/i,
+  /đối chiếu|\bdoi chieu\b/i,
+  /tương thích ngược|\btuong thich nguoc\b/i,
+  /xung đột|\bxung dot\b/i,
   /sai sót/i,
-  /khắc phục/i,
-  /chẩn đoán/i,
+  /khắc phục|\bkhac phuc\b/i,
+  /chẩn đoán|\bchan doan\b/i,
   /\bdiagnos(?:e|is)\b/i,
 ];
 
@@ -98,6 +130,7 @@ const CODE_PATTERNS: readonly RegExp[] = [
   /\binterface\b/i,
   /\bSELECT\s+/i,
   /\bCREATE\s+TABLE\b/i,
+  /\bALTER\s+TABLE\b/i,
   /\bgit\s+[a-z-]+/i,
   /\bnpm\s+[a-z-]+/i,
   /\bnode\s+/i,
@@ -109,17 +142,31 @@ const CODE_PATTERNS: readonly RegExp[] = [
 const MULTI_STEP_PATTERNS: readonly RegExp[] = [
   /\bstep\s*\d+\b/i,
   /\bphase\s*\d+\b/i,
-  /chặng\s*\d+/i,
-  /bước\s*\d+/i,
+  /chặng\s*\d+|\bchang\s*\d+\b/i,
+  /bước\s*\d+|\bbuoc\s*\d+\b/i,
   /\bfirst\b[\s\S]{0,120}\bthen\b/i,
-  /sau đó/i,
-  /tiếp theo/i,
-  /các bước/i,
-  /từng bước/i,
+  /sau đó|\bsau do\b/i,
+  /tiếp theo|\btiep theo\b/i,
+  /các bước|\bcac buoc\b/i,
+  /từng bước|\btung buoc\b/i,
   /step[- ]by[- ]step/i,
-  /lập kế hoạch/i,
-  /kế hoạch chi tiết/i,
+  /lập kế hoạch|\blap ke hoach\b/i,
+  /kế hoạch chi tiết|\bke hoach chi tiet\b/i,
   /\bdetailed\s+plan\b/i,
+  /quy trình|\bquy trinh\b/i,
+  /\bworkflow\b/i,
+];
+
+const SCOPE_BREADTH_PATTERNS: readonly RegExp[] = [
+  /\bacross\s+(?:all\s+|multiple\s+|\d+\s+)?(?:repos?|repositories|projects?|modules?|packages?|services?|files?)\b/i,
+  /\b(?:[2-9]|\d{2,})\s*(?:repos?|repositories|projects?|modules?|packages?|services?|files?|tệp|thư mục|dự án)\b/i,
+  /\bmulti[- ](?:repo|project|module|agent|harness|cli|tier|model)\b/i,
+  /\bend-to-end\b/i,
+  /liên[- ]repo|\blien[- ]repo\b/i,
+  /các\s+repo|\bcac\s+repo\b/i,
+  /nhiều\s+(?:repo|file|tệp|module|dự án)|\bnhieu\s+(?:repo|file|module|du an)\b/i,
+  /toàn\s+bộ\s+(?:repo|hệ thống|dự án|module)|\btoan\s+bo\s+(?:repo|he thong|du an|module)\b/i,
+  /\bcore\s+(?:and|&|và|va)\s+assistant\b/i,
 ];
 
 const TECHNICAL_PATTERNS: readonly RegExp[] = [
@@ -139,7 +186,12 @@ const TECHNICAL_PATTERNS: readonly RegExp[] = [
   /\bcron\b/i,
   /\bdaemon\b/i,
   /\brouter\b/i,
+  /\brouting\b/i,
   /\bworktree\b/i,
+  /\bharness\b/i,
+  /\bsubagent\b/i,
+  /\bfallback\b/i,
+  /\bescalat(?:e|ion)\b/i,
   /\bdeploy\b/i,
   /\bpipeline\b/i,
   /\bapi\b/i,
@@ -147,6 +199,10 @@ const TECHNICAL_PATTERNS: readonly RegExp[] = [
   /\bbackend\b/i,
   /\bfrontend\b/i,
   /\bdiscord\b/i,
+  /\bslash\b/i,
+  /\bembed\b/i,
+  /\bui\b/i,
+  /\bux\b/i,
   /\bquota\b/i,
   /\busage\b/i,
   /\blimit\b/i,
@@ -166,31 +222,43 @@ const TECHNICAL_PATTERNS: readonly RegExp[] = [
 
 const AGENTIC_PATTERNS: readonly RegExp[] = [
   /\bacross repos?\b/i,
-  /liên[- ]repo/i,
+  /liên[- ]repo|\blien[- ]repo\b/i,
   /\bend-to-end\b/i,
   /\bimplement\b/i,
-  /triển khai/i,
+  /triển khai|\btrien khai\b/i,
   /\brefactor\b/i,
   /\bdebug\b/i,
   /\bfix bug\b/i,
   /\bwrite tests?\b/i,
-  /viết test/i,
+  /viết test|\bviet test\b/i,
   /\bverify\b/i,
-  /kiểm chứng/i,
+  /kiểm chứng|\bkiem chung\b/i,
   /\bdeploy\b/i,
   /\bsync\b/i,
-  /sửa lỗi/i,
-  /kiểm tra/i,
-  /phân tích/i,
-  /khắc phục/i,
-  /tối ưu/i,
+  /sửa lỗi|\bsua loi\b/i,
+  /kiểm tra|\bkiem tra\b/i,
+  /phân tích|\bphan tich\b/i,
+  /khắc phục|\bkhac phuc\b/i,
+  /tối ưu|\btoi uu\b/i,
+  /tham khảo kỹ|\btham khao ky\b/i,
   /\baudit\b/i,
   /\breview\b/i,
   /\bfix\b/i,
   /\btest\b/i,
-  /tính năng/i,
-  /chức năng/i,
-  /\/[a-z][a-z0-9_-]{1,24}\b/i,
+  /tính năng|\btinh nang\b/i,
+  /chức năng|\bchuc nang\b/i,
+  /(?:^|[\s(])\/(?:[a-z][a-z0-9_-]{0,24})?(?=[\s),.?!:]|$)/i,
+];
+
+const REVIEW_AUDIT_PATTERNS: readonly RegExp[] = [
+  /\baudit\b/i,
+  /\breview\b/i,
+  /\binspect\b/i,
+  /rà lại|\bra lai\b/i,
+  /rà soát|\bra soat\b/i,
+  /kiểm toán/i,
+  /thẩm định/i,
+  /đối chiếu|\bdoi chieu\b/i,
 ];
 
 const IMAGE_ATTACHMENT_RE = /hình ảnh đính kèm|ảnh đính kèm|\[attached images?\]|attached image/i;
@@ -201,22 +269,22 @@ const CONSTRAINT_PATTERNS: readonly RegExp[] = [
   /\bat least\b/i,
   /\bat most\b/i,
   /\b(?:zero|0)-dep(?:endency|endencies)?\b/i,
-  /bắt buộc/i,
-  /không được/i,
-  /tuyệt đối/i,
-  /tối đa/i,
-  /tối thiểu/i,
+  /bắt buộc|\bbat buoc\b/i,
+  /không được|\bkhong duoc\b/i,
+  /tuyệt đối|\btuyet doi\b/i,
+  /tối đa|\btoi da\b/i,
+  /tối thiểu|\btoi thieu\b/i,
   /\bfail-closed\b/i,
 ];
 
 const QUESTION_COMPLEXITY_PATTERNS: readonly RegExp[] = [
   /\bcompare\b/i,
-  /so sánh/i,
+  /so sánh|\bso sanh\b/i,
   /\bvs\.?\b/i,
-  /tại sao/i,
-  /như thế nào/i,
+  /tại sao|\btai sao\b/i,
+  /như thế nào|\bnhu the nao\b/i,
   /\bpros and cons\b/i,
-  /ưu nhược điểm/i,
+  /ưu nhược điểm|\buu nhuoc diem\b/i,
 ];
 
 const DOMAIN_SPECIFIC_PATTERNS: readonly RegExp[] = [
@@ -242,20 +310,22 @@ const IMPERATIVE_PATTERNS: readonly RegExp[] = [
   /\badd\b/i,
   /\bremove\b/i,
   /\bpatch\b/i,
-  /tạo/i,
-  /thêm/i,
-  /sửa/i,
-  /xóa/i,
-  /cập nhật/i,
-  /chuyển đổi/i,
-  /tích hợp/i,
+  /\bupgrade\b/i,
+  /(?<!sáng\s)(?<![\p{L}\p{N}_])tạo(?![\p{L}\p{N}_])/iu,
+  /(?<!xem\s)(?<![\p{L}\p{N}_])thêm(?![\p{L}\p{N}_])|(?:^|[.,;:\n]\s*)them\s+(?:lenh|tinh nang|chuc nang|file|tep|muc|test|mo ta|description|flag|option|cot|bang|cau hinh|setting)\b/iu,
+  /(?<![\p{L}\p{N}_])sửa(?![\p{L}\p{N}_])|\bsua\b/iu,
+  /(?<![\p{L}\p{N}_])xóa(?![\p{L}\p{N}_])|\bxoa\b/iu,
+  /cập nhật|\bcap nhat\b/i,
+  /nâng cấp|\bnang cap\b/i,
+  /chuyển đổi|\bchuyen doi\b/i,
+  /tích hợp|\btich hop\b/i,
 ];
 
 const OUTPUT_FORMAT_PATTERNS: readonly RegExp[] = [
   /\bjson\b/i,
   /\bya?ml\b/i,
   /\btable\b/i,
-  /bảng/i,
+  /(?<![\p{L}\p{N}_])bảng(?![\p{L}\p{N}_])/iu,
   /\bmarkdown\b/i,
   /\bdiff\b/i,
   /\bschema\b/i,
@@ -269,11 +339,11 @@ const NEGATION_PATTERNS: readonly RegExp[] = [
   /\binstead of\b/i,
   /\bdo not\b/i,
   /\bdon't\b/i,
-  /trừ khi/i,
-  /không dùng/i,
-  /thay vì/i,
-  /loại bỏ/i,
-  /tránh/i,
+  /trừ khi|\btru khi\b/i,
+  /không dùng|\bkhong dung\b/i,
+  /thay vì|\bthay vi\b/i,
+  /loại bỏ|\bloai bo\b/i,
+  /tránh|\btranh\b/i,
 ];
 
 const CREATIVE_PATTERNS: readonly RegExp[] = [
@@ -281,36 +351,40 @@ const CREATIVE_PATTERNS: readonly RegExp[] = [
   /\bpropose\b/i,
   /\bbrainstorm\b/i,
   /\broadmap\b/i,
-  /lộ trình/i,
-  /đề xuất/i,
-  /viết tài liệu/i,
+  /lộ trình|\blo trinh\b/i,
+  /đề xuất|\bde xuat\b/i,
+  /viết tài liệu|\bviet tai lieu\b/i,
   /\bspec\b/i,
-  /kế hoạch/i,
+  /kế hoạch|\bke hoach\b/i,
   /\bplan\b/i,
 ];
 
 const SIMPLE_PATTERNS: readonly RegExp[] = [
   /\bhello\b/i,
   /\bhi\b/i,
-  /\bchào\b/i,
-  /xin chào/i,
+  /(?<![\p{L}\p{N}_])chào(?![\p{L}\p{N}_])/iu,
+  /xin chào|\bxin chao\b/i,
   /^ok\b/i,
   /\bthanks?\b/i,
-  /cảm ơn/i,
+  /cảm ơn|\bcam on\b/i,
   /\bstatus\b/i,
-  /tóm tắt ngắn/i,
+  /tóm tắt ngắn|\btom tat ngan\b/i,
   /\bfix typo\b/i,
-  /sửa lỗi chính tả/i,
+  /sửa lỗi chính tả|\bsua loi chinh ta\b/i,
   /\bwhat is\b/i,
-  /là gì/i,
+  /là gì|\bla gi\b/i,
   /\bcheck git\b/i,
   /\bping\b/i,
 ];
 
+const TYPO_ONLY_RE = /\bfix typo\b|sửa lỗi chính tả|\bsua loi chinh ta\b/i;
 const PATH_REF_RE = /(?:^|[\s"'`(])(?:src|tests|bin|config|data|deploy)\/[\w./-]+/gi;
 const BACKTICK_ID_RE = /`[^`\n]{1,64}`/g;
 const NUMBERED_LIST_LINE_RE = /^\s*\d+[.)]\s+\S/gm;
 const BULLET_LIST_LINE_RE = /^\s*[-*]\s+\S/gm;
+
+const ACTION_CLAUSE_VERB_RE =
+  /\b(?:audit|review|implement|refactor|optimize|add|update|fix|upgrade|create|build|migrate|design|verify|test)\b|rà lại|\bra lai\b|rà soát|\bra soat\b|tối ưu|\btoi uu\b|triển khai|\btrien khai\b|cập nhật|\bcap nhat\b|nâng cấp|\bnang cap\b|thiết kế|\bthiet ke\b|tham khảo|\btham khao\b|sửa lỗi|\bsua loi\b/i;
 
 function countPatternHits(text: string, patterns: readonly RegExp[]): number {
   let count = 0;
@@ -318,6 +392,20 @@ function countPatternHits(text: string, patterns: readonly RegExp[]): number {
     if (re.test(text)) count++;
   }
   return count;
+}
+
+function countActionClauses(text: string): number {
+  const segments = text
+    .split(/[\n;]+|,\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 8);
+  let actionSegments = 0;
+  for (const seg of segments) {
+    if (ACTION_CLAUSE_VERB_RE.test(seg)) {
+      actionSegments++;
+    }
+  }
+  return actionSegments;
 }
 
 function ratioScore(hits: number, fullAt: number): number {
@@ -343,7 +431,18 @@ function scoreTokenCount(charLen: number): number {
   return 1;
 }
 
-function computeConfidence(score: number, tier: TierName, floorBumped: boolean, simpleCapped: boolean): number {
+function tierToLoadLevel(tier: TierName): AutoRouteLoadLevel {
+  if (tier === 'high') return 'NANG';
+  if (tier === 'medium') return 'VUA';
+  return 'NHE';
+}
+
+function computeConfidence(
+  score: number,
+  tier: TierName,
+  floorBumped: boolean,
+  simpleCapped: boolean,
+): number {
   if (floorBumped || simpleCapped) {
     return 0.9;
   }
@@ -362,7 +461,8 @@ function computeConfidence(score: number, tier: TierName, floorBumped: boolean, 
 }
 
 /**
- * Pure offline 15-dimension heuristic classifier (ClawRouter-style, zero dependencies, EN + VI).
+ * Pure offline 16-dimension heuristic classifier (multi-signal routing,
+ * zero dependencies, EN + accented/unaccented VI).
  * Security invariant: never echoes raw prompt text inside signals or reason.
  */
 export function classifyPromptForTier(prompt: string): AutoRouteClassification {
@@ -374,23 +474,36 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
   const multiStepHitCount = countPatternHits(lower, MULTI_STEP_PATTERNS);
   const numberedLineCount = (normalized.match(NUMBERED_LIST_LINE_RE) ?? []).length;
   const bulletLineCount = (normalized.match(BULLET_LIST_LINE_RE) ?? []).length;
+  const actionClauseCount = countActionClauses(lower);
   const effectiveMultiStepHits =
-    multiStepHitCount + (numberedLineCount >= 2 ? 2 : 0) + (bulletLineCount >= 3 ? 1 : 0);
-
-  const technicalHitCount = countPatternHits(lower, TECHNICAL_PATTERNS);
-  const agenticHitCount = countPatternHits(lower, AGENTIC_PATTERNS);
-  const constraintHitCount = countPatternHits(lower, CONSTRAINT_PATTERNS);
-  const questionMarkCount = (normalized.match(/\?/g) ?? []).length;
-  const questionHitCount =
-    countPatternHits(lower, QUESTION_COMPLEXITY_PATTERNS) + (questionMarkCount >= 2 ? 1 : 0);
-  const domainHitCount = countPatternHits(lower, DOMAIN_SPECIFIC_PATTERNS);
-  const imperativeHitCount = countPatternHits(lower, IMPERATIVE_PATTERNS);
-  const outputFormatHitCount = countPatternHits(lower, OUTPUT_FORMAT_PATTERNS);
+    multiStepHitCount +
+    (numberedLineCount >= 2 ? 2 : 0) +
+    (bulletLineCount >= 3 ? 1 : 0) +
+    (actionClauseCount >= 3 ? 2 : actionClauseCount === 2 ? 1 : 0);
 
   const pathRefCount = (normalized.match(PATH_REF_RE) ?? []).length;
   const backtickCount = (normalized.match(BACKTICK_ID_RE) ?? []).length;
   const refHits = pathRefCount + backtickCount;
 
+  const rawScopeHits = countPatternHits(lower, SCOPE_BREADTH_PATTERNS);
+  const effectiveScopeHits =
+    rawScopeHits + (pathRefCount >= 3 ? 2 : pathRefCount === 2 ? 1 : 0) + (actionClauseCount >= 4 ? 1 : 0);
+
+  const technicalHitCount = countPatternHits(lower, TECHNICAL_PATTERNS);
+  const agenticHitCount = countPatternHits(lower, AGENTIC_PATTERNS);
+  const reviewAuditHitCount = countPatternHits(lower, REVIEW_AUDIT_PATTERNS);
+  const constraintHitCount = countPatternHits(lower, CONSTRAINT_PATTERNS);
+  const questionMarkCount = (normalized.match(/\?/g) ?? []).length;
+  const questionHitCount =
+    countPatternHits(lower, QUESTION_COMPLEXITY_PATTERNS) + (questionMarkCount >= 2 ? 1 : 0);
+  const domainHitCount = countPatternHits(lower, DOMAIN_SPECIFIC_PATTERNS);
+  const isTypoOnly =
+    TYPO_ONLY_RE.test(lower) &&
+    reasoningHitCount === 0 &&
+    codeHitCount === 0 &&
+    effectiveScopeHits === 0;
+  const imperativeHitCount = isTypoOnly ? 0 : countPatternHits(lower, IMPERATIVE_PATTERNS);
+  const outputFormatHitCount = countPatternHits(lower, OUTPUT_FORMAT_PATTERNS);
   const negationHitCount = countPatternHits(lower, NEGATION_PATTERNS);
   const creativeHitCount = countPatternHits(lower, CREATIVE_PATTERNS);
   const simpleHitCount = countPatternHits(lower, SIMPLE_PATTERNS);
@@ -399,6 +512,7 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     reasoningMarkers: ratioScore(reasoningHitCount, 2),
     codePresence: ratioScore(codeHitCount, 2),
     multiStepPatterns: ratioScore(effectiveMultiStepHits, 2),
+    scopeBreadth: ratioScore(effectiveScopeHits, 2),
     technicalTerms: ratioScore(technicalHitCount, 3),
     tokenCount: scoreTokenCount(normalized.length),
     agenticTask: ratioScore(agenticHitCount, 2),
@@ -415,7 +529,8 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
       agenticHitCount === 0 &&
       reasoningHitCount === 0 &&
       technicalHitCount === 0 &&
-      effectiveMultiStepHits === 0
+      effectiveMultiStepHits === 0 &&
+      effectiveScopeHits === 0
         ? ratioScore(simpleHitCount, 1)
         : 0,
   };
@@ -443,43 +558,63 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     recommendedTier = 'high';
   }
 
-  let floorBumped = false;
+  let floorRule: string | undefined;
   if (
     reasoningHitCount >= 2 ||
     (reasoningHitCount >= 1 &&
       (dimensions.agenticTask >= 0.5 ||
         dimensions.domainSpecificity >= 0.5 ||
-        dimensions.multiStepPatterns >= 0.5))
+        dimensions.multiStepPatterns >= 0.5 ||
+        dimensions.scopeBreadth >= 0.5))
   ) {
     recommendedTier = 'high';
-    floorBumped = true;
-    signals.push('floor:reasoning_markers');
-  }
-
-  if (
-    !floorBumped &&
+    floorRule = 'floor:reasoning_markers';
+    signals.push(floorRule);
+  } else if (
+    dimensions.scopeBreadth >= 0.5 &&
+    (agenticHitCount >= 2 || (effectiveMultiStepHits >= 2 && technicalHitCount >= 2))
+  ) {
+    recommendedTier = 'high';
+    floorRule = 'floor:cross_repo_arch';
+    signals.push(floorRule);
+  } else if (
     (recommendedTier === 'fast' || recommendedTier === 'low') &&
     ((agenticHitCount >= 1 &&
-      (codeHitCount >= 1 || technicalHitCount >= 2 || effectiveMultiStepHits >= 1 || refHits >= 2)) ||
+      (codeHitCount >= 1 ||
+        technicalHitCount >= 2 ||
+        effectiveMultiStepHits >= 1 ||
+        refHits >= 2 ||
+        effectiveScopeHits >= 1)) ||
       (codeHitCount >= 2 && imperativeHitCount >= 1) ||
       (effectiveMultiStepHits >= 1 && (codeHitCount >= 1 || technicalHitCount >= 1)))
   ) {
     recommendedTier = 'medium';
-    floorBumped = true;
-    signals.push('floor:code_implementation');
-  }
-
-  if (!floorBumped && (recommendedTier === 'fast' || recommendedTier === 'low') && effectiveMultiStepHits >= 2 && (imperativeHitCount >= 1 || creativeHitCount >= 1)) {
+    floorRule = 'floor:code_implementation';
+    signals.push(floorRule);
+  } else if (
+    (recommendedTier === 'fast' || recommendedTier === 'low') &&
+    effectiveMultiStepHits >= 2 &&
+    (imperativeHitCount >= 1 || creativeHitCount >= 1)
+  ) {
     recommendedTier = 'medium';
-    floorBumped = true;
-    signals.push('floor:detailed_plan');
+    floorRule = 'floor:detailed_plan';
+    signals.push(floorRule);
+  } else if (
+    recommendedTier === 'fast' &&
+    !isTypoOnly &&
+    imperativeHitCount >= 1 &&
+    (codeHitCount >= 1 || technicalHitCount >= 1 || refHits >= 1)
+  ) {
+    recommendedTier = 'low';
+    floorRule = 'floor:targeted_edit';
+    signals.push(floorRule);
+  } else if (recommendedTier === 'fast' && IMAGE_ATTACHMENT_RE.test(lower)) {
+    recommendedTier = 'low';
+    floorRule = 'floor:image_attachment';
+    signals.push(floorRule);
   }
 
-  if (!floorBumped && recommendedTier === 'fast' && IMAGE_ATTACHMENT_RE.test(lower)) {
-    recommendedTier = 'low';
-    floorBumped = true;
-    signals.push('floor:image_attachment');
-  }
+  const floorBumped = floorRule !== undefined;
 
   let simpleCapped = false;
   if (
@@ -487,7 +622,8 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     normalized.length <= 45 &&
     dimensions.simpleIndicators > 0 &&
     reasoningHitCount === 0 &&
-    dimensions.codePresence === 0
+    dimensions.codePresence === 0 &&
+    dimensions.scopeBreadth === 0
   ) {
     recommendedTier = 'fast';
     simpleCapped = true;
@@ -497,14 +633,34 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
   let taskKind: AutoRouteTaskKind;
   if (recommendedTier === 'high' || reasoningHitCount >= 2 || dimensions.domainSpecificity >= 0.5) {
     taskKind = 'reasoning_arch';
-  } else if (dimensions.agenticTask >= 0.5 && (dimensions.codePresence > 0 || dimensions.multiStepPatterns > 0)) {
+  } else if (
+    dimensions.agenticTask >= 0.5 &&
+    (dimensions.codePresence > 0 || dimensions.multiStepPatterns > 0 || dimensions.scopeBreadth > 0)
+  ) {
     taskKind = 'code_agent';
-  } else if (dimensions.codePresence > 0 || dimensions.technicalTerms >= 0.34) {
-    taskKind = 'code_edit';
+  } else if (dimensions.codePresence > 0 || dimensions.technicalTerms >= 0.33 || imperativeHitCount >= 1) {
+    taskKind = isTypoOnly ? 'simple_qa' : 'code_edit';
   } else {
     taskKind = 'simple_qa';
   }
 
+  let category: AutoRouteCategory;
+  if (recommendedTier === 'high') {
+    category =
+      reviewAuditHitCount >= 1 && imperativeHitCount === 0 && agenticHitCount <= 2
+        ? 'review_audit'
+        : 'architecture_orchestration';
+  } else if (reviewAuditHitCount >= 1 && imperativeHitCount === 0) {
+    category = 'review_audit';
+  } else if (recommendedTier === 'medium') {
+    category = 'feature_impl';
+  } else if (recommendedTier === 'low' || taskKind === 'code_edit') {
+    category = 'targeted_edit';
+  } else {
+    category = 'quick_lookup';
+  }
+
+  const loadLevel = tierToLoadLevel(recommendedTier);
   const confidence = computeConfidence(score, recommendedTier, floorBumped, simpleCapped);
   const topDims = (Object.keys(dimensions) as AutoRouteDimensionKey[])
     .filter((k) => k !== 'simpleIndicators' && dimensions[k] > 0)
@@ -513,25 +669,23 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
 
   const reasonParts = [
     `tier=${recommendedTier}`,
+    `load=${loadLevel}`,
     `kind=${taskKind}`,
+    `category=${category}`,
     `score=${score}`,
     `dims=${topDims.length > 0 ? topDims.join(',') : 'none'}`,
   ];
-  if (floorBumped) {
-    if (signals.includes('floor:reasoning_markers')) {
-      reasonParts.push('rule=floor:reasoning_markers');
-    } else if (signals.includes('floor:code_implementation')) {
-      reasonParts.push('rule=floor:code_implementation');
-    } else if (signals.includes('floor:detailed_plan')) {
-      reasonParts.push('rule=floor:detailed_plan');
-    } else if (signals.includes('floor:image_attachment')) {
-      reasonParts.push('rule=floor:image_attachment');
-    }
+  if (floorRule) {
+    reasonParts.push(`rule=${floorRule}`);
   }
-  if (simpleCapped) reasonParts.push('rule=cap:short_simple');
+  if (simpleCapped) {
+    reasonParts.push('rule=cap:short_simple');
+  }
 
   return {
     recommendedTier,
+    loadLevel,
+    category,
     confidence,
     score,
     taskKind,

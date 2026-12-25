@@ -7,6 +7,18 @@
 - CLI entrypoint: `bin/the-core.ts` (package: `the-core`)
 - Bộ điều phối đi kèm: **the Assistant** (`bin/the-assistant.ts`, package: `the-assistant`)
 
+## Cài đặt nhanh & Tùy chọn định tuyến
+
+Cấu hình ưu tiên capability trong `config/routing.local.json` (`routing.capabilityMode`), biến môi trường `THE_CORE_CAPABILITY_MODE`, hoặc truyền cờ CLI trực tiếp:
+
+| Tùy chọn | Giá trị | Ý nghĩa |
+| --- | --- | --- |
+| `capabilityMode` (`THE_CORE_CAPABILITY_MODE`, `--capability-mode`) | `tier_first` *(mặc định)* | Giữ nguyên thứ tự bậc tải (`tIdx`) trước capability; chỉ lọc capability khi truyền `--capabilities` tường minh (không tự suy luận ở `route auto`). |
+| | `capability_first` | Ưu tiên nhóm khớp capability trước thứ tự bậc tải và tự suy luận `reasoning`/`code` ở `route auto`. |
+| `--dry-run` | boolean flag | Xem trước quyết định định tuyến mà không tiêu hao slot probe `HALF_OPEN` của circuit breaker. |
+
+> Khi ghép cặp với **the Assistant**, cả chính sách **model ghim** và **capability mode** đều chỉnh được trong `.env` lúc cài đặt hoặc đổi trực tiếp trên Discord bằng `/setting`.
+
 ## Thế mạnh tự học & kỹ nghệ tri thức
 
 **the Core** chuyển hóa kinh nghiệm sửa lỗi và khảo sát repo hàng ngày thành tri thức bền vững, dễ kiểm toán mà không cần framework hay database bên ngoài:
@@ -16,7 +28,7 @@
 - **Vòng đời bài học rõ ràng:** Trạng thái `active`, `archived`, `superseded`, `promoted_to_skill` — không bao giờ xóa cứng âm thầm.
 - **Quy trình đề xuất Skill Candidate:** Gom các bài học active đã xác thực thành bản nháp `SKILL.md` (`skills propose`), theo dõi duyệt (`pending` / `approved` / `rejected`) kèm permission gate nghiêm ngặt.
 - **Trích xuất Hot-Repo Radar:** Quét chỉ-đọc các chủ đề mã nguồn mở cấu hình sẵn, khử độc nội dung README không tin cậy (chặn prompt injection/lộ secret) và xuất ứng viên học tập có cấu trúc.
-- **Định tuyến động 2 tầng & Circuit Breaker 3 trạng thái:** Ánh xạ bậc tải trừu tượng (`fast` / `low` / `medium` / `high`) sang nhóm model qua cấu hình JSON hot-reload nguyên tử, tách riêng cooldown ngắn `429` và khóa dài `quota_exhausted`.
+- **Phân bậc tải 16 chiều, Chọn model dự phòng & Chia bậc tải:** Chấm điểm prompt EN/VI trên 16 chiều định sẵn (`loadLevel: NHE | VUA | NANG`, `category`), ánh xạ bậc tải (`fast` / `low` / `medium` / `high`) sang nhóm model kèm dự phòng nội nhóm (`excludeModels`, `requiredCapabilities`, `fallbackCandidates`), lập kế hoạch tách pha `Architect -> Worker` 0-token (`route decompose`), và bảo vệ tài khoản bằng circuit breaker `CLOSED -> OPEN -> HALF_OPEN` tách riêng cooldown ngắn `429` với khóa dài `quota_exhausted`.
 
 ## Ưu điểm & Khuyết điểm của combo `the Core` + `the Assistant`
 
@@ -51,7 +63,7 @@ Không dựng daemon nền, chat bot, cron hay HTTP proxy/gateway bên trong `sr
 
 - **`src/config/`** — Schema & validator định tuyến động 2 tầng (`fast`, `low`, `medium`, `high` → nhóm model trong JSON config) + **atomic fail-safe hot-reload** (`RoutingConfigStore`). Không hardcode tên model trong mã logic.
 - **`src/circuit-breaker/`** — State machine 3 trạng thái (`CLOSED` → `OPEN` → `HALF_OPEN`) theo từng nhóm model; tách riêng `429 rate-limit` và `quota_exhausted`, lưu bền vững qua `node:sqlite`.
-- **`src/router/`** — `DynamicRouter` nhận bậc tải (`fast | low | medium | high`), tự động hot-reload config và fallback khi mạch mở.
+- **`src/router/`** — `DynamicRouter` nhận bậc tải (`fast | low | medium | high`), kết hợp bộ phân loại 16 chiều EN/VI (`classifyPromptTier`), chọn model theo năng lực & dự phòng nội nhóm (`requiredCapabilities`, `excludeModels`, `fallbackCandidates`), và chia bậc tải 0-token (`planLoadDecomposition`).
 - **`src/memory/`** — Bài học Markdown SSOT (`data/memory/<id>.md`) + chỉ mục `node:sqlite` FTS5 (BM25) có thể rebuild 100%, kèm fallback SQL `LIKE` và chấm điểm quan trọng (`0..1`).
 - **`src/skill-loader/`** — Quét/nạp `SKILL.md` và `AGENTS.md` 0-dependency kèm **permission gate fail-closed** (chặn đường dẫn nhạy cảm, symlink thoát root, lỗi quyền đọc, secret leak; mở rộng tường minh qua `config/routing.local.json` `skills.allowedDirs` hoặc `THE_CORE_SKILL_ALLOWED_DIRS`).
 - **`src/handoff/`** — Tổng hợp gói bàn giao ngắn gọn (Git, định tuyến, bộ nhớ, skill) để gọi trực tiếp qua CLI `handoff --json`.
@@ -66,7 +78,9 @@ Không dựng daemon nền, chat bot, cron hay HTTP proxy/gateway bên trong `sr
 
 ```bash
 node bin/the-core.ts config validate --json
-node bin/the-core.ts route high [--breaker-db <path>] --json
+node bin/the-core.ts route high [--breaker-db <path>] [--capabilities a,b] [--capability-mode tier_first|capability_first] [--exclude-models m1,m2] [--dry-run] --json
+node bin/the-core.ts route auto --prompt "..." [--capabilities a,b] [--capability-mode tier_first|capability_first] [--exclude-models m1,m2] [--dry-run] --json
+node bin/the-core.ts route decompose --prompt "..." --json
 node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
 node bin/the-core.ts memory search "stream-json" [--include-archived|--include-history] [--compact] [--max-chars <n>] --json
 node bin/the-core.ts memory rebuild --json
