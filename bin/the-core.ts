@@ -110,6 +110,7 @@ Usage:
   node bin/the-core.ts memory search <query> [--root <dir>] [--limit <n>] [--include-archived|--include-history] [--compact] [--max-chars <n>] [--json]
   node bin/the-core.ts memory rebuild [--root <dir>] [--json]
   node bin/the-core.ts learning record --title <title> --content <text> [--tags a,b] [--verified] [--id <id>] [--source <src>] [--root <dir>] [--json]
+  node bin/the-core.ts learning lock <id> [--id <id>] [--root <dir>] [--json]
   node bin/the-core.ts learning archive <id> [--id <id>] [--root <dir>] [--json]
   node bin/the-core.ts learning supersede <id> [--id <id>] [--by <replacement-id>|--superseded-by <replacement-id>] [--root <dir>] [--json]
   node bin/the-core.ts learning promote <id> --skill <slug> [--id <id>] [--root <dir>] [--json]
@@ -1171,6 +1172,21 @@ function cmdLearning(args: string[]): number {
     }
   }
 
+  if (sub === 'lock') {
+    const id = getFlagValue(rest, '--id') ?? (rest[0]?.startsWith('--') ? undefined : rest[0]);
+    if (!id) {
+      throw new CliUsageError('Usage: node bin/the-core.ts learning lock <id> [--root <dir>] [--json]');
+    }
+    const store = new MemoryStore({ rootDir });
+    try {
+      const res = redactDiagnosticUnknown(store.lock(id)) as ReturnType<MemoryStore['lock']>;
+      console.log(asJson ? JSON.stringify(res, null, 2) : `LOCKED id=${res.id} file=${res.filePath}`);
+      return 0;
+    } finally {
+      store.close();
+    }
+  }
+
   if (sub === 'archive' || sub === 'supersede' || sub === 'promote') {
     const flagId = getFlagValue(rest, '--id');
     const positionalArgs: string[] = [];
@@ -1316,7 +1332,7 @@ function cmdLearning(args: string[]): number {
   }
 
   throw new CliUsageError(
-    'Usage: node bin/the-core.ts learning <record|archive|supersede|sync> [options]',
+    'Usage: node bin/the-core.ts learning <record|lock|archive|supersede|sync> [options]',
   );
 }
 

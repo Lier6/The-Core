@@ -20,6 +20,7 @@ Use only real commands implemented in `bin/the-core.ts`:
    - `node bin/the-core.ts memory search "<topic>" [--include-archived|--include-history] [--compact] [--max-chars <n>] --json`
 2. **Session end (record, maintain lifecycle & sync verified lessons):**
    - `node bin/the-core.ts learning record --title "<title>" --content "<text>" --tags a,b --verified --json`
+   - `node bin/the-core.ts learning lock <id> [--root <dir>] --json` (moves to `data/memory/locked/`; the CLI then refuses any rewrite)
    - `node bin/the-core.ts learning archive <id> [--root <dir>] --json`
    - `node bin/the-core.ts learning supersede <id> [--by <replacement-id>] [--root <dir>] --json`
    - `node bin/the-core.ts learning promote <id> --skill <slug> [--root <dir>] --json`
