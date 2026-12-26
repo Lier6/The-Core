@@ -45,6 +45,7 @@ Cấu hình ưu tiên capability trong `config/routing.local.json` (`routing.cap
 - **Thiết lập ban đầu cho điều phối từ xa:** Dùng lẻ **the Core** rất nhanh, nhưng bật **the Assistant** từ xa đòi hỏi bot/guild Discord, allowlist user ID, harden systemd/env (và cấu hình thêm agent/token nếu bật Fleet).
 - **Tối ưu cho 1 người / nhóm nhỏ:** Dùng Markdown + SQLite cục bộ, không hướng tới dịch vụ cloud đa người thuê hay pipeline no-code.
 - **Bộ nhớ vẫn cần kỷ luật bảo trì:** Dù `scope` theo project, Dual-Memory và temporal decay đã giảm đáng kể nhiễu xuyên dự án, vẫn cần định kỳ `archive` / `supersede` / `promote` bài học và giữ `MEMORY.md` gọn nhẹ.
+- **Định tuyến heuristic:** bậc tải và `workloadRole` suy ra từ regex EN/VI nên có thể phân loại sai; khi quan trọng hãy chỉ định tier hoặc capability.
 
 ## Ranh giới 3 lớp
 
@@ -69,6 +70,10 @@ Không dựng daemon nền, chat bot, cron hay HTTP proxy/gateway bên trong `sr
 - **`src/handoff/`** — Tổng hợp gói bàn giao ngắn gọn (Git, định tuyến, bộ nhớ, skill) để gọi trực tiếp qua CLI `handoff --json`.
 - **`src/diagnostics/`** — Chẩn đoán chỉ-đọc `selfcheck` và `insight`.
 - **`src/safety/`** — Chặn ghi đè `.env`, `.env.*`, `*.env` (chỉ mở `*.env.example/sample/template`), kiểm tra biên đường dẫn và ẩn secret/token/`USER_HOME`.
+
+## Định tuyến 2 chiều: bậc tải × `workloadRole`
+
+`route auto` trả thêm `workloadRole` (`system_architect`, `deep_architect`, `deep_audit`, `agentic_coding`, `ops_diagnostic`, `targeted_edit`, `fast_triage`) và `preferredCapabilities` để ưu tiên nhóm model phù hợp trong cùng bậc tải. Có thể ép bằng `--preferred-capabilities a,b`. Mẫu cấu hình theo chuyên môn: `config/routing.specialty.example.json` (các nhóm `claude`/`codex` mặc định tắt; cần thay tên model trong `config/routing.local.json`).
 
 ## Cấu hình mẫu
 

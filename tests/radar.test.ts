@@ -27,9 +27,10 @@ function runCli(args: string[]) {
 function makeTempRoot(prefix = 'agy-radar-test-'): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   fs.mkdirSync(path.join(dir, 'config'), { recursive: true });
-  fs.copyFileSync(
-    path.join(REPO_ROOT, 'config', 'radar.example.json'),
+  // Not copyFileSync: hardened hosts' seccomp filter kills it with SIGSYS.
+  fs.writeFileSync(
     path.join(dir, 'config', 'radar.example.json'),
+    fs.readFileSync(path.join(REPO_ROOT, 'config', 'radar.example.json')),
   );
   return dir;
 }
