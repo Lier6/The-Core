@@ -9,6 +9,9 @@ import {
   detectSecretPatterns,
 } from '../safety/guard.ts';
 import {
+  assertMemoryNotLocked,
+  isMemoryLocked,
+  LOCKED_MEMORY_DIR,
   assertValidMemoryId,
   DEFAULT_MEMORY_SCOPE,
   normalizeMemoryScope,
@@ -302,6 +305,21 @@ export function computeMemoryContentHash(content: string): string {
   return crypto.createHash('sha256').update(normalized, 'utf8').digest('hex');
 }
 
+/** Lists lesson files; locked ones come last so they win over a same-id unlocked copy. */
+function listMemoryFiles(markdownDir: string): Array<{ name: string; filePath: string }> {
+  const out: Array<{ name: string; filePath: string }> = [];
+  for (const dir of [markdownDir, path.join(markdownDir, LOCKED_MEMORY_DIR)]) {
+    if (dir !== markdownDir && !fs.existsSync(dir)) continue;
+    for (const dirEntry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!dirEntry.isFile()) continue;
+      if (dirEntry.name.startsWith('.')) continue;
+      if (!dirEntry.name.toLowerCase().endsWith('.md')) continue;
+      out.push({ name: dirEntry.name, filePath: path.join(dir, dirEntry.name) });
+    }
+  }
+  return out;
+}
+
 /**
  * Opens an existing SQLite database strictly read-only without creating WAL/SHM sidecar files.
  * Uses `immutable=1` URI mode when no active non-empty WAL file is present.
@@ -347,19 +365,15 @@ export function inspectMemoryDriftReadOnly(opts: {
   let latestUpdatedAt: string | null = null;
 
   if (markdownDirExists) {
-    let dirEntries: fs.Dirent[] = [];
+    let files: ReturnType<typeof listMemoryFiles> = [];
     try {
-      dirEntries = fs.readdirSync(markdownDir, { withFileTypes: true });
+      files = listMemoryFiles(markdownDir);
     } catch {
       invalidMarkdownFiles.push(path.basename(markdownDir));
     }
 
-    for (const dirEntry of dirEntries) {
-      if (!dirEntry.isFile()) continue;
-      if (dirEntry.name.startsWith('.')) continue;
-      if (!dirEntry.name.toLowerCase().endsWith('.md')) continue;
-
-      const filePath = path.join(markdownDir, dirEntry.name);
+    for (const dirEntry of files) {
+      const filePath = dirEntry.filePath;
       try {
         const raw = fs.readFileSync(filePath, 'utf8');
         if (detectSecretPatterns(raw).length > 0) {
@@ -701,12 +715,8 @@ export class MemoryStore {
     }
 
     if (fs.existsSync(this.markdownDir)) {
-      for (const dirEntry of fs.readdirSync(this.markdownDir, { withFileTypes: true })) {
-        if (!dirEntry.isFile()) continue;
-        if (dirEntry.name.startsWith('.')) continue;
-        if (!dirEntry.name.toLowerCase().endsWith('.md')) continue;
-
-        const filePath = path.join(this.markdownDir, dirEntry.name);
+      for (const dirEntry of listMemoryFiles(this.markdownDir)) {
+        const filePath = dirEntry.filePath;
         try {
           const raw = fs.readFileSync(filePath, 'utf8');
           const fallbackId = path.basename(dirEntry.name, path.extname(dirEntry.name));
@@ -763,7 +773,7 @@ export class MemoryStore {
     const contentHash = computeMemoryContentHash(content);
     const duplicate = this.findByContentHash(contentHash, scope);
     if (duplicate) {
-      if (input.reinforceOnDuplicate === true) {
+      if (input.reinforceOnDuplicate === true && !this.isLocked(duplicate.id)) {
         const reinforced = this.reinforce(duplicate.id);
         return {
           saved: false,
@@ -796,7 +806,8 @@ export class MemoryStore {
     } else {
       const baseId = slugifyId(title);
       const indexedExisting = this.getById(baseId);
-      const diskCollision = fs.existsSync(path.join(this.markdownDir, `${baseId}.md`));
+      const diskCollision =
+        fs.existsSync(path.join(this.markdownDir, `${baseId}.md`)) || this.isLocked(baseId);
       if ((indexedExisting || diskCollision) && input.allowOverwrite !== true) {
         const suffix = `-${contentHash.slice(0, 6)}`;
         const prefix = baseId.slice(0, 64 - suffix.length).replace(/-+$/, '') || 'memory';
@@ -842,16 +853,11 @@ export class MemoryStore {
 
   rebuildFromMarkdown(): RebuildResult {
     fs.mkdirSync(this.markdownDir, { recursive: true });
-    const dirEntries = fs.readdirSync(this.markdownDir, { withFileTypes: true });
     const parsedEntries: Array<{ entry: MemoryEntry; filePath: string }> = [];
     const skippedFiles: string[] = [];
 
-    for (const dirEntry of dirEntries) {
-      if (!dirEntry.isFile()) continue;
-      if (dirEntry.name.startsWith('.')) continue;
-      if (!dirEntry.name.toLowerCase().endsWith('.md')) continue;
-
-      const filePath = path.join(this.markdownDir, dirEntry.name);
+    for (const dirEntry of listMemoryFiles(this.markdownDir)) {
+      const filePath = dirEntry.filePath;
       try {
         const raw = fs.readFileSync(filePath, 'utf8');
         assertNoSecretLeak(raw, dirEntry.name);
@@ -888,6 +894,7 @@ export class MemoryStore {
   ): UpdateMemoryStatusResult {
     const safeId = assertValidMemoryId(id);
     const filePath = assertPathWithinRoot(this.markdownDir, `${safeId}.md`);
+    assertMemoryNotLocked(this.markdownDir, safeId);
     if (!fs.existsSync(filePath)) {
       throw new Error(`Memory entry "${safeId}" not found.`);
     }
@@ -951,6 +958,27 @@ export class MemoryStore {
     };
   }
 
+  isLocked(id: string): boolean {
+    return isMemoryLocked(this.markdownDir, assertValidMemoryId(id));
+  }
+
+  /** Moves a lesson into the locked section. There is deliberately no unlock command. */
+  lock(id: string): { ok: true; id: string; filePath: string } {
+    const safeId = assertValidMemoryId(id);
+    const source = assertPathWithinRoot(this.markdownDir, `${safeId}.md`);
+    assertMemoryNotLocked(this.markdownDir, safeId);
+    if (!fs.existsSync(source)) {
+      throw new Error(`Memory entry "${safeId}" not found.`);
+    }
+    const entry = parseMemoryMarkdown(fs.readFileSync(source, 'utf8'), safeId);
+    const lockedDir = path.join(this.markdownDir, LOCKED_MEMORY_DIR);
+    fs.mkdirSync(lockedDir, { recursive: true });
+    const filePath = path.join(lockedDir, `${safeId}.md`);
+    fs.renameSync(source, filePath);
+    this.upsertIndexRow(entry, filePath);
+    return { ok: true, id: safeId, filePath };
+  }
+
   archive(id: string): UpdateMemoryStatusResult {
     return this.setStatus(id, 'archived');
   }
@@ -972,6 +1000,7 @@ export class MemoryStore {
   reinforce(id: string): ReinforceMemoryResult {
     const safeId = assertValidMemoryId(id);
     const filePath = assertPathWithinRoot(this.markdownDir, `${safeId}.md`);
+    assertMemoryNotLocked(this.markdownDir, safeId);
     if (!fs.existsSync(filePath)) {
       throw new Error(`Memory entry "${safeId}" not found.`);
     }

@@ -1047,6 +1047,7 @@ export function decideSkillCandidate(
           alreadyPromotedLessonIds.push(lessonId);
           continue;
         }
+        if (store.isLocked(lessonId)) continue;
         store.promoteToSkill(lessonId, safeSlug);
         promotedLessonIds.push(lessonId);
       }
