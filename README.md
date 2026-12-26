@@ -45,6 +45,7 @@ Configure capability priority in `config/routing.local.json` (`routing.capabilit
 - **Setup overhead for remote orchestration:** Running **the Core** standalone is instant, while enabling **the Assistant** remotely requires a Discord bot/guild, allowlisted user IDs, systemd/env hardening (and node agents/tokens if enabling Fleet).
 - **Single-operator / small-team focus:** Built on local Markdown + SQLite rather than multi-tenant cloud services or visual no-code pipelines.
 - **Memory still benefits from periodic curation:** While `project:<slug>` scoping, Dual-Memory separation, and temporal decay curb cross-project noise, keeping recall sharp still relies on periodic `archive` / `supersede` / `promote` maintenance and keeping personal `MEMORY.md` concise.
+- **Heuristic routing:** load tier and `workloadRole` come from EN/VI regex heuristics and can misclassify; pass an explicit tier or capability when it matters.
 
 ## 3-Layer Boundary
 
@@ -69,6 +70,10 @@ No background daemon, chat bot, cron scheduler, or HTTP proxy/gateway lives insi
 - **`src/handoff/`** — Compact context handoff builder (Git state, routing decision, memory hits, skills) for direct CLI consumption via `handoff --json`.
 - **`src/diagnostics/`** — Read-only `selfcheck` (config, memory drift, skill gate, legacy checks) and `insight` (memory, skill, and optional breaker/event telemetry summary).
 - **`src/safety/`** — Blocks overwriting `.env`, `.env.*`, and `*.env` (allows only `*.env.example/sample/template`), enforces path boundaries, and redacts secrets/tokens/`USER_HOME` paths in outputs.
+
+## 2D routing: load tier × `workloadRole`
+
+`route auto` also returns a `workloadRole` (`system_architect`, `deep_architect`, `deep_audit`, `agentic_coding`, `ops_diagnostic`, `targeted_edit`, `fast_triage`) and `preferredCapabilities`, which favour a suitable model group within the tier. Override with `--preferred-capabilities a,b`. A specialty-based sample lives in `config/routing.specialty.example.json` (`claude`/`codex` groups are disabled by default; set real model names in `config/routing.local.json`).
 
 ## Example Config
 
