@@ -45,7 +45,7 @@ Configure capability priority in `config/routing.local.json` (`routing.capabilit
 - **Setup overhead for remote orchestration:** Running **the Core** standalone is instant, while enabling **the Assistant** remotely requires a Discord bot/guild, allowlisted user IDs, systemd/env hardening (and node agents/tokens if enabling Fleet).
 - **Single-operator / small-team focus:** Built on local Markdown + SQLite rather than multi-tenant cloud services or visual no-code pipelines.
 - **Memory still benefits from periodic curation:** While `project:<slug>` scoping, Dual-Memory separation, and temporal decay curb cross-project noise, keeping recall sharp still relies on periodic `archive` / `supersede` / `promote` maintenance and keeping personal `MEMORY.md` concise.
-- **Heuristic routing:** load tier and `workloadRole` come from EN/VI regex heuristics and can misclassify; pass an explicit tier or capability when it matters.
+- **Heuristic routing:** load tier and `workloadRole` come from EN/VI regex heuristics. Prompts are normalized to Unicode NFC (Vietnamese typed on macOS/iOS classifies the same), and debugging requests (crash, hang, find the cause) or small code changes (rename, write a function) no longer stay on `fast`. Unusual phrasing can still be misclassified, and a high `confidence` does not guarantee a correct result; pass an explicit tier or capability when it matters.
 
 ## 3-Layer Boundary
 

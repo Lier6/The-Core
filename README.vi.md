@@ -45,7 +45,7 @@ Cấu hình ưu tiên capability trong `config/routing.local.json` (`routing.cap
 - **Thiết lập ban đầu cho điều phối từ xa:** Dùng lẻ **the Core** rất nhanh, nhưng bật **the Assistant** từ xa đòi hỏi bot/guild Discord, allowlist user ID, harden systemd/env (và cấu hình thêm agent/token nếu bật Fleet).
 - **Tối ưu cho 1 người / nhóm nhỏ:** Dùng Markdown + SQLite cục bộ, không hướng tới dịch vụ cloud đa người thuê hay pipeline no-code.
 - **Bộ nhớ vẫn cần kỷ luật bảo trì:** Dù `scope` theo project, Dual-Memory và temporal decay đã giảm đáng kể nhiễu xuyên dự án, vẫn cần định kỳ `archive` / `supersede` / `promote` bài học và giữ `MEMORY.md` gọn nhẹ.
-- **Định tuyến heuristic:** bậc tải và `workloadRole` suy ra từ regex EN/VI nên có thể phân loại sai; khi quan trọng hãy chỉ định tier hoặc capability.
+- **Định tuyến heuristic:** bậc tải và `workloadRole` suy ra từ regex EN/VI. Prompt được chuẩn hóa Unicode NFC (tiếng Việt từ macOS/iOS cho kết quả như nhau), và yêu cầu gỡ lỗi (crash, treo, tìm nguyên nhân) hay sửa code nhỏ (đổi tên, viết hàm) không còn bị giữ ở `fast`. Cách diễn đạt lạ vẫn có thể bị phân loại sai, và `confidence` cao không bảo đảm đúng; khi quan trọng hãy chỉ định tier hoặc capability.
 
 ## Ranh giới 3 lớp
 
