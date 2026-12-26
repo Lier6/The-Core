@@ -4,6 +4,7 @@ import {
   assertNoSecretLeak,
   assertNotSensitiveWrite,
   assertPathWithinRoot,
+  SafetyError,
 } from '../safety/guard.ts';
 
 export const MEMORY_STATUSES = ['active', 'archived', 'superseded', 'promoted_to_skill'] as const;
@@ -53,6 +54,19 @@ export function normalizeMemoryStatus(raw?: string): MemoryStatus {
 }
 
 const VALID_ID_RE = /^[a-z0-9][a-z0-9-_]*$/;
+
+/** Subdirectory of the memory dir holding lessons that must never be rewritten. */
+export const LOCKED_MEMORY_DIR = 'locked';
+
+export function isMemoryLocked(markdownDir: string, id: string): boolean {
+  return fs.existsSync(path.join(markdownDir, LOCKED_MEMORY_DIR, `${id}.md`));
+}
+
+export function assertMemoryNotLocked(markdownDir: string, id: string): void {
+  if (isMemoryLocked(markdownDir, id)) {
+    throw new SafetyError(`Memory entry "${id}" is locked and cannot be modified.`);
+  }
+}
 
 export function slugifyId(input: string): string {
   const cleaned = input
@@ -222,6 +236,7 @@ export function writeMemoryMarkdownAtomic(markdownDir: string, entry: MemoryEntr
   const safeId = assertValidMemoryId(entry.id);
   const filePath = assertPathWithinRoot(markdownDir, `${safeId}.md`);
   assertNotSensitiveWrite([filePath]);
+  assertMemoryNotLocked(markdownDir, safeId);
 
   const serialized = serializeMemoryMarkdown(entry);
   assertNoSecretLeak(serialized, `memory:${safeId}`);
