@@ -4,6 +4,7 @@ import {
   type AutoRouteCategory,
   type AutoRouteClassification,
   type AutoRouteLoadLevel,
+  type WorkloadRole,
 } from './auto-classifier.ts';
 
 export type LoadDecompositionStrategy =
@@ -18,6 +19,8 @@ export interface LoadDecompositionPhase {
   id: 'recon' | 'architect' | 'implement' | 'execute';
   role: LoadPhaseRole;
   tier: TierName;
+  workloadRole?: WorkloadRole;
+  preferredCapabilities?: string[];
   mode: LoadPhaseMode;
   escalateToTier?: TierName;
   budgetMaxChars?: number;
@@ -32,6 +35,8 @@ export interface LoadDecompositionPlan {
   strategy: LoadDecompositionStrategy;
   coordinatorTier: TierName;
   workerTier: TierName;
+  coordinatorCapabilities?: string[];
+  workerCapabilities?: string[];
   escalateToTier?: TierName;
   phases: LoadDecompositionPhase[];
   quotaOptimizationNote: string;
@@ -98,17 +103,29 @@ export function planLoadDecomposition(
           id: 'execute',
           role: 'worker',
           tier: cls.recommendedTier,
+          workloadRole: cls.workloadRole,
+          preferredCapabilities: [...cls.preferredCapabilities],
           mode: 'inherit',
           ...(escalate ? { escalateToTier: escalate } : {}),
           goal: 'Execute task directly on matched load tier; escalate one tier only on verification failure.',
         },
       ],
-      quotaOptimizationNote: `Single-pass ${cls.recommendedTier} (${cls.loadLevel}) avoids multi-turn overhead for ${cls.category}.`,
+      quotaOptimizationNote: `Single-pass ${cls.recommendedTier} (${cls.loadLevel}, role=${cls.workloadRole}) avoids multi-turn overhead for \`${cls.category}\`.`,
     };
   }
 
   const workerTier: TierName =
     cls.dimensions.domainSpecificity >= 0.5 || cls.dimensions.scopeBreadth >= 0.5 ? 'medium' : 'low';
+  const useSystemArchitect =
+    isBroadMultiRepo ||
+    cls.workloadRole === 'system_architect' ||
+    cls.workloadRole === 'deep_audit';
+  const coordinatorRole: WorkloadRole = useSystemArchitect ? 'system_architect' : 'deep_architect';
+  const coordinatorCapabilities = useSystemArchitect
+    ? ['system_architecture', 'deep_reasoning', 'architecture', 'reasoning']
+    : ['architecture', 'agentic_coding', 'reasoning', 'code'];
+  const workerRole: WorkloadRole = workerTier === 'medium' ? 'agentic_coding' : 'targeted_edit';
+  const workerCapabilities = workerTier === 'medium' ? ['agentic_coding', 'code'] : ['code'];
 
   if (isBroadMultiRepo) {
     return {
@@ -119,12 +136,16 @@ export function planLoadDecomposition(
       strategy: 'recon_plan_implement',
       coordinatorTier: 'high',
       workerTier: 'medium',
+      coordinatorCapabilities,
+      workerCapabilities: ['agentic_coding', 'code'],
       escalateToTier: 'high',
       phases: [
         {
           id: 'recon',
           role: 'scout',
           tier: 'fast',
+          workloadRole: 'fast_triage',
+          preferredCapabilities: ['fast'],
           mode: 'plan',
           budgetMaxChars: 1600,
           goal: 'Fast read-only inventory of target files, interfaces, and test entrypoints across modules.',
@@ -133,6 +154,8 @@ export function planLoadDecomposition(
           id: 'architect',
           role: 'coordinator',
           tier: 'high',
+          workloadRole: 'system_architect',
+          preferredCapabilities: coordinatorCapabilities,
           mode: 'plan',
           budgetMaxChars: 2400,
           goal: 'Synthesize surgical cross-module implementation blueprint, boundaries, and verification checks.',
@@ -141,6 +164,8 @@ export function planLoadDecomposition(
           id: 'implement',
           role: 'worker',
           tier: 'medium',
+          workloadRole: 'agentic_coding',
+          preferredCapabilities: ['agentic_coding', 'code'],
           mode: 'inherit',
           escalateToTier: 'high',
           goal: 'Apply exact edits from blueprint and run verification suite; escalate to high only if verification fails.',
@@ -159,12 +184,16 @@ export function planLoadDecomposition(
     strategy: 'plan_then_implement',
     coordinatorTier: 'high',
     workerTier,
+    coordinatorCapabilities,
+    workerCapabilities,
     escalateToTier: 'high',
     phases: [
       {
         id: 'architect',
         role: 'coordinator',
         tier: 'high',
+        workloadRole: coordinatorRole,
+        preferredCapabilities: coordinatorCapabilities,
         mode: 'plan',
         budgetMaxChars: 2400,
         goal: 'Inspect target boundaries, resolve design trade-offs, and emit a concise surgical implementation blueprint.',
@@ -173,11 +202,13 @@ export function planLoadDecomposition(
         id: 'implement',
         role: 'worker',
         tier: workerTier,
+        workloadRole: workerRole,
+        preferredCapabilities: workerCapabilities,
         mode: 'inherit',
         escalateToTier: 'high',
         goal: `Execute file edits and verification tests on ${workerTier} tier strictly from blueprint; escalate to high on test failure.`,
       },
     ],
-    quotaOptimizationNote: `Coordinator-worker split: high tier plans once (read-only), ${workerTier} tier implements & verifies.`,
+    quotaOptimizationNote: `Coordinator-worker split: high tier (${coordinatorRole}) plans once read-only, ${workerTier} tier (${workerRole}) implements & verifies.`,
   };
 }

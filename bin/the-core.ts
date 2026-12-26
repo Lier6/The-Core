@@ -467,6 +467,7 @@ function cmdRoute(args: string[]): number {
   const excludeGroups = getRepeatedCsvFlagValues(rest, '--exclude-groups');
   const excludeModels = getRepeatedCsvFlagValues(rest, '--exclude-models');
   const explicitCapabilities = getRepeatedCsvFlagValues(rest, '--capabilities');
+  const explicitPreferredCapabilities = getRepeatedCsvFlagValues(rest, '--preferred-capabilities');
   const capabilityModeFlagRaw = getFlagValue(rest, '--capability-mode');
   const capabilityModeEnvRaw = process.env.THE_CORE_CAPABILITY_MODE?.trim() || undefined;
   const parseCapabilityMode = (raw: string | undefined, source: string): CapabilityMode | undefined => {
@@ -508,6 +509,10 @@ function cmdRoute(args: string[]): number {
               ? ['code']
               : []
           : [];
+    const effectivePreferredCapabilities =
+      explicitPreferredCapabilities.length > 0
+        ? explicitPreferredCapabilities
+        : (classification?.preferredCapabilities ?? []);
     const policy = store.getConfig().breaker;
     if (breakerDbRaw !== undefined) {
       if (breakerDbRaw === ':memory:') {
@@ -573,6 +578,9 @@ function cmdRoute(args: string[]): number {
       ...(preferredProvider ? { preferredProvider } : {}),
       ...(profile ? { profile } : {}),
       ...(inferredCapabilities.length > 0 ? { requiredCapabilities: inferredCapabilities } : {}),
+      ...(effectivePreferredCapabilities.length > 0
+        ? { preferredCapabilities: effectivePreferredCapabilities }
+        : {}),
       capabilityMode: effectiveCapabilityMode,
       ...(dryRun ? { dryRun: true } : {}),
       ...(excludeGroups.length > 0 ? { excludeGroups } : {}),
@@ -594,7 +602,7 @@ function cmdRoute(args: string[]): number {
     } else {
       if (isAuto && classification) {
         console.log(
-          `auto=true recommendedTier=${classification.recommendedTier} loadLevel=${classification.loadLevel} score=${classification.score} confidence=${classification.confidence} taskKind=${classification.taskKind} category=${classification.category}${decomposition ? ` strategy=${decomposition.strategy}` : ''}`,
+          `auto=true recommendedTier=${classification.recommendedTier} loadLevel=${classification.loadLevel} role=${classification.workloadRole} score=${classification.score} confidence=${classification.confidence} taskKind=${classification.taskKind} category=${classification.category}${decomposition ? ` strategy=${decomposition.strategy}` : ''}`,
         );
       }
       const excludedSuffix =
