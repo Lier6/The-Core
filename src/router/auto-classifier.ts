@@ -28,15 +28,37 @@ export type AutoRouteLoadLevel = 'NHE' | 'VUA' | 'NANG';
 
 export type AutoRouteCategory =
   | 'quick_lookup'
+  | 'ops_diagnostic'
   | 'targeted_edit'
   | 'feature_impl'
   | 'review_audit'
   | 'architecture_orchestration';
 
+export type WorkloadRole =
+  | 'system_architect'
+  | 'deep_architect'
+  | 'deep_audit'
+  | 'agentic_coding'
+  | 'ops_diagnostic'
+  | 'targeted_edit'
+  | 'fast_triage';
+
+export const WORKLOAD_ROLE_CAPABILITIES: Readonly<Record<WorkloadRole, readonly string[]>> = {
+  system_architect: ['system_architecture', 'deep_reasoning', 'architecture', 'reasoning'],
+  deep_audit: ['audit', 'verification', 'deep_reasoning', 'reasoning'],
+  deep_architect: ['architecture', 'agentic_coding', 'reasoning', 'code'],
+  agentic_coding: ['orchestrator', 'agentic_coding', 'code'],
+  ops_diagnostic: ['ops', 'code'],
+  targeted_edit: ['code'],
+  fast_triage: ['fast'],
+};
+
 export interface AutoRouteClassification {
   recommendedTier: TierName;
   loadLevel: AutoRouteLoadLevel;
   category: AutoRouteCategory;
+  workloadRole: WorkloadRole;
+  preferredCapabilities: string[];
   confidence: number;
   score: number;
   taskKind: AutoRouteTaskKind;
@@ -260,6 +282,38 @@ const REVIEW_AUDIT_PATTERNS: readonly RegExp[] = [
   /thẩm định/i,
   /đối chiếu|\bdoi chieu\b/i,
 ];
+
+const OPS_DIAGNOSTIC_PATTERNS: readonly RegExp[] = [
+  /\b(?:health[- ]?check|system[- ]?check|check\s+(?:the\s+)?(?:system|server|services?|logs?|disk|cpu|ram|memory|infra))\b/i,
+  /\bcheck\s+(?:lại\s+|lai\s+)?(?:hệ\s+thống|he\s+thong|server|máy\s+chủ|may\s+chu|service|dịch\s+vụ|dich\s+vu|log|disk|ram|cpu|hạ\s+tầng|ha\s+tang)\b/iu,
+  /kiểm\s+tra\s+(?:lại\s+)?(?:hệ\s+thống|server|máy\s+chủ|service|dịch\s+vụ|hạ\s+tầng|tình\s+trạng)|\bkiem\s+tra\s+(?:lai\s+)?(?:he\s+thong|server|may\s+chu|service|dich\s+vu|ha\s+tang|tinh\s+trang)\b/iu,
+  /tình\s+trạng\s+(?:hệ\s+thống|server|máy\s+chủ|dịch\s+vụ)|\btinh\s+trang\s+(?:he\s+thong|server|may\s+chu|dich\s+vu)\b/iu,
+];
+
+const SYSTEM_WIDE_PATTERNS: readonly RegExp[] = [
+  /toàn\s+(?:bộ\s+)?hệ\s+thống/iu,
+  /\btoan\s+(?:bo\s+)?he\s+thong\b/i,
+  /\bsystem[- ]wide\b/i,
+  /\bsite[- ]?wide\b/i,
+  /\bmulti[- ](?:repo|project|service)\b/i,
+  /\bdistributed\s+system\b/i,
+  /\bcross[- ](?:repo|project|subsystem)\b/i,
+  /\b(?:[2-9]|\d{2,})\s*(?:repos?|repositories|projects?|dự án)\b/iu,
+  /nhiều\s+(?:repo|dự án|project)/iu,
+];
+
+const DEEP_AUDIT_SECURITY_PATTERNS: readonly RegExp[] = [
+  /\b(?:security|vulnerabilit(?:y|ies)|race\s+condition|deadlock|memory\s+leak|cryptograph|prompt\s+injection|sql\s+injection|xss|csrf|adversarial)\b/i,
+  /bảo\s+mật/iu,
+  /\bbao\s+mat\b/i,
+  /lỗ\s+hổng/iu,
+  /\blo\s+hong\b/i,
+  /kiểm\s+toán/iu,
+  /thẩm\s+định/iu,
+];
+
+const SYSTEM_MUTATION_RE =
+  /\b(?:implement|refactor|optimize|add|update|fix|upgrade|create|build|migrate|patch)\b|triển khai|\btrien khai\b|tái cấu trúc|\btai cau truc\b|tối ưu|\btoi uu\b|cập nhật|\bcap nhat\b|nâng cấp|\bnang cap\b|sửa lỗi|\bsua loi\b/iu;
 
 const IMAGE_ATTACHMENT_RE = /hình ảnh đính kèm|ảnh đính kèm|\[attached images?\]|attached image/i;
 
@@ -490,6 +544,8 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     rawScopeHits + (pathRefCount >= 3 ? 2 : pathRefCount === 2 ? 1 : 0) + (actionClauseCount >= 4 ? 1 : 0);
 
   const technicalHitCount = countPatternHits(lower, TECHNICAL_PATTERNS);
+  const opsDiagnosticHitCount = countPatternHits(lower, OPS_DIAGNOSTIC_PATTERNS);
+  const effectiveTechnicalHits = technicalHitCount + opsDiagnosticHitCount;
   const agenticHitCount = countPatternHits(lower, AGENTIC_PATTERNS);
   const reviewAuditHitCount = countPatternHits(lower, REVIEW_AUDIT_PATTERNS);
   const constraintHitCount = countPatternHits(lower, CONSTRAINT_PATTERNS);
@@ -513,7 +569,7 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     codePresence: ratioScore(codeHitCount, 2),
     multiStepPatterns: ratioScore(effectiveMultiStepHits, 2),
     scopeBreadth: ratioScore(effectiveScopeHits, 2),
-    technicalTerms: ratioScore(technicalHitCount, 3),
+    technicalTerms: ratioScore(effectiveTechnicalHits, 3),
     tokenCount: scoreTokenCount(normalized.length),
     agenticTask: ratioScore(agenticHitCount, 2),
     constraintCount: ratioScore(constraintHitCount, 2),
@@ -528,7 +584,7 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
       codeHitCount === 0 &&
       agenticHitCount === 0 &&
       reasoningHitCount === 0 &&
-      technicalHitCount === 0 &&
+      effectiveTechnicalHits === 0 &&
       effectiveMultiStepHits === 0 &&
       effectiveScopeHits === 0
         ? ratioScore(simpleHitCount, 1)
@@ -608,6 +664,10 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     recommendedTier = 'low';
     floorRule = 'floor:targeted_edit';
     signals.push(floorRule);
+  } else if (recommendedTier === 'fast' && opsDiagnosticHitCount >= 1) {
+    recommendedTier = 'low';
+    floorRule = 'floor:ops_diagnostic';
+    signals.push(floorRule);
   } else if (recommendedTier === 'fast' && IMAGE_ATTACHMENT_RE.test(lower)) {
     recommendedTier = 'low';
     floorRule = 'floor:image_attachment';
@@ -652,12 +712,82 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
         : 'architecture_orchestration';
   } else if (reviewAuditHitCount >= 1 && imperativeHitCount === 0) {
     category = 'review_audit';
+  } else if (
+    opsDiagnosticHitCount >= 1 &&
+    recommendedTier === 'low' &&
+    imperativeHitCount === 0 &&
+    reviewAuditHitCount === 0
+  ) {
+    category = 'ops_diagnostic';
   } else if (recommendedTier === 'medium') {
     category = 'feature_impl';
   } else if (recommendedTier === 'low' || taskKind === 'code_edit') {
     category = 'targeted_edit';
   } else {
     category = 'quick_lookup';
+  }
+
+  let workloadRole: WorkloadRole;
+  let preferredCapabilities: string[];
+  const isSystemWide =
+    dimensions.scopeBreadth >= 0.5 || SYSTEM_WIDE_PATTERNS.some((re) => re.test(lower));
+  const isDeepAuditSecurity = DEEP_AUDIT_SECURITY_PATTERNS.some((re) => re.test(lower));
+  const hasSystemMutation = imperativeHitCount >= 1 || SYSTEM_MUTATION_RE.test(lower);
+
+  if (recommendedTier === 'high') {
+    if (
+      (category === 'review_audit' && !hasSystemMutation) ||
+      (isDeepAuditSecurity && reviewAuditHitCount >= 1 && !hasSystemMutation)
+    ) {
+      workloadRole = 'deep_audit';
+      preferredCapabilities = [...WORKLOAD_ROLE_CAPABILITIES.deep_audit];
+    } else if (isSystemWide) {
+      workloadRole = 'system_architect';
+      if (
+        hasSystemMutation &&
+        (dimensions.multiStepPatterns >= 0.5 ||
+          dimensions.agenticTask >= 0.5 ||
+          dimensions.codePresence > 0)
+      ) {
+        preferredCapabilities = [
+          'orchestrator_system',
+          'system_architecture',
+          'deep_reasoning',
+          'architecture',
+        ];
+      } else {
+        preferredCapabilities = [...WORKLOAD_ROLE_CAPABILITIES.system_architect];
+      }
+    } else if (
+      reasoningHitCount === 0 &&
+      domainHitCount === 0 &&
+      reviewAuditHitCount === 0 &&
+      (codeHitCount >= 2 || agenticHitCount >= 2)
+    ) {
+      workloadRole = 'agentic_coding';
+      preferredCapabilities = [...WORKLOAD_ROLE_CAPABILITIES.agentic_coding];
+    } else {
+      workloadRole = 'deep_architect';
+      preferredCapabilities = [...WORKLOAD_ROLE_CAPABILITIES.deep_architect];
+    }
+  } else if (category === 'review_audit') {
+    workloadRole = 'deep_audit';
+    preferredCapabilities = [...WORKLOAD_ROLE_CAPABILITIES.deep_audit];
+  } else if (recommendedTier === 'medium') {
+    workloadRole =
+      opsDiagnosticHitCount >= 1 && imperativeHitCount === 0 && codeHitCount === 0
+        ? 'ops_diagnostic'
+        : 'agentic_coding';
+    preferredCapabilities = [...WORKLOAD_ROLE_CAPABILITIES[workloadRole]];
+  } else if (category === 'ops_diagnostic' || (opsDiagnosticHitCount >= 1 && imperativeHitCount === 0)) {
+    workloadRole = 'ops_diagnostic';
+    preferredCapabilities = [...WORKLOAD_ROLE_CAPABILITIES.ops_diagnostic];
+  } else if (recommendedTier === 'low' || category === 'targeted_edit' || taskKind === 'code_edit') {
+    workloadRole = 'targeted_edit';
+    preferredCapabilities = [...WORKLOAD_ROLE_CAPABILITIES.targeted_edit];
+  } else {
+    workloadRole = 'fast_triage';
+    preferredCapabilities = [...WORKLOAD_ROLE_CAPABILITIES.fast_triage];
   }
 
   const loadLevel = tierToLoadLevel(recommendedTier);
@@ -670,6 +800,7 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
   const reasonParts = [
     `tier=${recommendedTier}`,
     `load=${loadLevel}`,
+    `role=${workloadRole}`,
     `kind=${taskKind}`,
     `category=${category}`,
     `score=${score}`,
@@ -686,6 +817,8 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     recommendedTier,
     loadLevel,
     category,
+    workloadRole,
+    preferredCapabilities,
     confidence,
     score,
     taskKind,

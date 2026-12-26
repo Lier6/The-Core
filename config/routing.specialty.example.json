@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 3,
+  "routing": {
+    "capabilityMode": "tier_first"
+  },
+  "groups": {
+    "agentic-coder": {
+      "provider": "agy-cli",
+      "loadTier": "heavy",
+      "reasoning": "high",
+      "models": ["agentic-coder-high", "agentic-coder-medium"],
+      "defaultModel": "agentic-coder-high",
+      "priority": 1,
+      "capabilities": ["agentic_coding", "architecture", "reasoning", "code", "ops", "text"],
+      "enabled": true,
+      "profiles": {
+        "high": { "model": "agentic-coder-high", "loadTier": "heavy", "reasoning": "high" },
+        "medium": { "model": "agentic-coder-medium", "loadTier": "heavy", "reasoning": "medium" }
+      }
+    },
+    "orchestrator-coder": {
+      "provider": "agy-cli",
+      "loadTier": "heavy",
+      "reasoning": "medium",
+      "models": ["orchestrator-coder", "orchestrator-default"],
+      "defaultModel": "orchestrator-coder",
+      "priority": 2,
+      "capabilities": ["orchestrator", "agentic_coding", "reasoning", "code", "text"],
+      "enabled": true
+    },
+    "system-architect": {
+      "provider": "agy-cli",
+      "loadTier": "heavy",
+      "reasoning": "high",
+      "models": ["system-architect-high", "system-architect-medium"],
+      "defaultModel": "system-architect-high",
+      "priority": 3,
+      "capabilities": ["system_architecture", "audit", "verification", "deep_reasoning", "architecture", "reasoning", "code", "text"],
+      "enabled": true,
+      "profiles": {
+        "high": { "model": "system-architect-high", "loadTier": "heavy", "reasoning": "high" },
+        "medium": { "model": "system-architect-medium", "loadTier": "heavy", "reasoning": "medium" }
+      }
+    },
+    "orchestrator-system": {
+      "provider": "agy-cli",
+      "loadTier": "heavy",
+      "reasoning": "high",
+      "models": ["orchestrator-system"],
+      "defaultModel": "orchestrator-system",
+      "priority": 4,
+      "capabilities": ["orchestrator_system", "orchestrator", "system_architecture", "architecture", "deep_reasoning", "reasoning", "code", "text"],
+      "enabled": true
+    },
+    "light-ops": {
+      "provider": "agy-cli",
+      "loadTier": "light",
+      "reasoning": "low",
+      "models": ["light-ops-medium", "light-alt-medium"],
+      "defaultModel": "light-ops-medium",
+      "priority": 5,
+      "capabilities": ["ops", "code", "text"],
+      "enabled": true
+    },
+    "fast-triage": {
+      "provider": "agy-cli",
+      "loadTier": "fast",
+      "reasoning": "low",
+      "models": ["fast-triage-low", "fast-alt-low"],
+      "defaultModel": "fast-triage-low",
+      "priority": 6,
+      "capabilities": ["fast", "text"],
+      "enabled": true
+    },
+    "claude-opus": {
+      "provider": "claude-cli",
+      "loadTier": "heavy",
+      "reasoning": "high",
+      "models": ["claude-heavy-high", "claude-heavy-medium"],
+      "defaultModel": "claude-heavy-high",
+      "apiKeyEnvVar": "ANTHROPIC_API_KEY",
+      "priority": 10,
+      "capabilities": ["system_architecture", "architecture", "deep_reasoning", "audit", "verification", "agentic_coding", "reasoning", "code", "text"],
+      "disabled": true,
+      "profiles": {
+        "high": { "model": "claude-heavy-high", "loadTier": "heavy", "reasoning": "high" },
+        "medium": { "model": "claude-heavy-medium", "loadTier": "heavy", "reasoning": "medium" }
+      }
+    },
+    "claude-sonnet": {
+      "provider": "claude-cli",
+      "loadTier": "heavy",
+      "reasoning": "medium",
+      "models": ["claude-heavy-medium", "claude-light-low"],
+      "defaultModel": "claude-heavy-medium",
+      "apiKeyEnvVar": "ANTHROPIC_API_KEY",
+      "priority": 11,
+      "capabilities": ["agentic_coding", "code", "ops", "text"],
+      "disabled": true,
+      "profiles": {
+        "medium": { "model": "claude-heavy-medium", "loadTier": "heavy", "reasoning": "medium" },
+        "low": { "model": "claude-light-low", "loadTier": "light", "reasoning": "low" }
+      }
+    },
+    "codex": {
+      "provider": "codex-cli",
+      "loadTier": "heavy",
+      "reasoning": "medium",
+      "models": ["codex-heavy-high", "codex-heavy-medium"],
+      "defaultModel": "codex-heavy-medium",
+      "apiKeyEnvVar": "OPENAI_API_KEY",
+      "priority": 12,
+      "capabilities": ["agentic_coding", "code", "text"],
+      "disabled": true,
+      "profiles": {
+        "high": { "model": "codex-heavy-high", "loadTier": "heavy", "reasoning": "high" },
+        "medium": { "model": "codex-heavy-medium", "loadTier": "heavy", "reasoning": "medium" }
+      }
+    }
+  },
+  "tiers": {
+    "high": {
+      "groups": ["agentic-coder", "orchestrator-coder", "system-architect", "orchestrator-system", "claude-opus"],
+      "fallbackTiers": ["medium", "low", "fast"],
+      "description": "Single-repo deep coding/architecture (agentic-coder/orchestrator-coder first), system-wide multi-project architecture & security audits (system-architect/orchestrator-system)."
+    },
+    "medium": {
+      "groups": ["orchestrator-coder", "agentic-coder", "claude-sonnet", "light-ops"],
+      "fallbackTiers": ["low", "fast"],
+      "description": "Multi-file feature implementation via native orchestrator (orchestrator-coder), interactive coding fallback (agentic-coder), tests, and diagnostics."
+    },
+    "low": {
+      "groups": ["light-ops", "fast-triage"],
+      "fallbackTiers": ["fast"],
+      "description": "Targeted edits, ops health checks, config tweaks, and routine diagnostics."
+    },
+    "fast": {
+      "groups": ["fast-triage", "light-ops"],
+      "fallbackTiers": ["low"],
+      "description": "Triage, log compression, classification, and quick lookups."
+    }
+  },
+  "breaker": {
+    "rateLimitThreshold": 2,
+    "rateLimitCooldownMs": 30000,
+    "rateLimitMaxCooldownMs": 180000,
+    "quotaCooldownMs": 3600000,
+    "halfOpenMaxProbes": 1
+  }
+}

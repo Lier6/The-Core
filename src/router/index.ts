@@ -1,10 +1,12 @@
 export {
   classifyPromptForTier,
+  WORKLOAD_ROLE_CAPABILITIES,
   type AutoRouteCategory,
   type AutoRouteClassification,
   type AutoRouteDimensionKey,
   type AutoRouteLoadLevel,
   type AutoRouteTaskKind,
+  type WorkloadRole,
 } from './auto-classifier.ts';
 export {
   planLoadDecomposition,
