@@ -60,7 +60,7 @@ flowchart LR
 
 No background daemon, chat bot, cron scheduler, or HTTP proxy/gateway lives inside `src/` or `bin/`.
 
-## 8 Core Modules (`src/`)
+## 9 Core Modules (`src/`)
 
 - **`src/config/`** — Schema & validator for 2-tier dynamic routing (`fast`, `low`, `medium`, `high` → configured model groups) with **atomic fail-safe hot-reload** (`RoutingConfigStore`). Zero hardcoded model names in logic.
 - **`src/circuit-breaker/`** — Persistent 3-state machine (`CLOSED` → `OPEN` → `HALF_OPEN`) per model group, separating `429 rate-limit` cooldowns from long `quota_exhausted` lockouts via `node:sqlite`.
@@ -69,6 +69,7 @@ No background daemon, chat bot, cron scheduler, or HTTP proxy/gateway lives insi
 - **`src/skill-loader/`** — Zero-dependency `SKILL.md` / `AGENTS.md` scanner with **fail-closed permission gate** (blocks sensitive paths, escaping symlinks, read errors, and secret leaks; explicit roots via `config/routing.local.json` `skills.allowedDirs` or `THE_CORE_SKILL_ALLOWED_DIRS`).
 - **`src/handoff/`** — Compact context handoff builder (Git state, routing decision, memory hits, skills) for direct CLI consumption via `handoff --json`.
 - **`src/diagnostics/`** — Read-only `selfcheck` (config, memory drift, skill gate, legacy checks) and `insight` (memory, skill, and optional breaker/event telemetry summary).
+- **`src/radar/`** — Hot-repo survey via the GitHub API (`radar config validate` / `radar scan`): repo content is treated as untrusted (prompt-injection/secret patterns are filtered), and seen repos are tracked in `data/radar/seen.json` to avoid repeats.
 - **`src/safety/`** — Blocks overwriting `.env`, `.env.*`, and `*.env` (allows only `*.env.example/sample/template`), enforces path boundaries, and redacts secrets/tokens/`USER_HOME` paths in outputs.
 
 ## 2D routing: load tier × `workloadRole`

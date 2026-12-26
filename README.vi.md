@@ -60,7 +60,7 @@ flowchart LR
 
 Không dựng daemon nền, chat bot, cron hay HTTP proxy/gateway bên trong `src/` hoặc `bin/`.
 
-## 8 module cốt lõi (`src/`)
+## 9 module cốt lõi (`src/`)
 
 - **`src/config/`** — Schema & validator định tuyến động 2 tầng (`fast`, `low`, `medium`, `high` → nhóm model trong JSON config) + **atomic fail-safe hot-reload** (`RoutingConfigStore`). Không hardcode tên model trong mã logic.
 - **`src/circuit-breaker/`** — State machine 3 trạng thái (`CLOSED` → `OPEN` → `HALF_OPEN`) theo từng nhóm model; tách riêng `429 rate-limit` và `quota_exhausted`, lưu bền vững qua `node:sqlite`.
@@ -69,6 +69,7 @@ Không dựng daemon nền, chat bot, cron hay HTTP proxy/gateway bên trong `sr
 - **`src/skill-loader/`** — Quét/nạp `SKILL.md` và `AGENTS.md` 0-dependency kèm **permission gate fail-closed** (chặn đường dẫn nhạy cảm, symlink thoát root, lỗi quyền đọc, secret leak; mở rộng tường minh qua `config/routing.local.json` `skills.allowedDirs` hoặc `THE_CORE_SKILL_ALLOWED_DIRS`).
 - **`src/handoff/`** — Tổng hợp gói bàn giao ngắn gọn (Git, định tuyến, bộ nhớ, skill) để gọi trực tiếp qua CLI `handoff --json`.
 - **`src/diagnostics/`** — Chẩn đoán chỉ-đọc `selfcheck` và `insight`.
+- **`src/radar/`** — Khảo sát hot repo qua GitHub API (`radar config validate` / `radar scan`): nội dung repo được xem là không tin cậy (lọc mẫu prompt-injection/secret), lưu trạng thái đã xem tại `data/radar/seen.json` để tránh lặp.
 - **`src/safety/`** — Chặn ghi đè `.env`, `.env.*`, `*.env` (chỉ mở `*.env.example/sample/template`), kiểm tra biên đường dẫn và ẩn secret/token/`USER_HOME`.
 
 ## Định tuyến 2 chiều: bậc tải × `workloadRole`
