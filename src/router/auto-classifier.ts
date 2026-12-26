@@ -92,6 +92,8 @@ const TIER_THRESHOLDS = {
   mediumMax: 0.56,
 } as const;
 
+const OPTIMIZE_RE = /tối ưu|\btoi uu\b|ưu h(?:óa|oá)|\buu hoa\b|\boptimi[sz]e\b/iu;
+
 const REASONING_PATTERNS: readonly RegExp[] = [
   /\bprove\b/i,
   /\btheorem\b/i,
@@ -261,7 +263,7 @@ const AGENTIC_PATTERNS: readonly RegExp[] = [
   /kiểm tra|\bkiem tra\b/i,
   /phân tích|\bphan tich\b/i,
   /khắc phục|\bkhac phuc\b/i,
-  /tối ưu|\btoi uu\b/i,
+  OPTIMIZE_RE,
   /tham khảo kỹ|\btham khao ky\b/i,
   /\baudit\b/i,
   /\breview\b/i,
@@ -288,6 +290,7 @@ const OPS_DIAGNOSTIC_PATTERNS: readonly RegExp[] = [
   /\bcheck\s+(?:lại\s+|lai\s+)?(?:hệ\s+thống|he\s+thong|server|máy\s+chủ|may\s+chu|service|dịch\s+vụ|dich\s+vu|log|disk|ram|cpu|hạ\s+tầng|ha\s+tang)\b/iu,
   /kiểm\s+tra\s+(?:lại\s+)?(?:hệ\s+thống|server|máy\s+chủ|service|dịch\s+vụ|hạ\s+tầng|tình\s+trạng)|\bkiem\s+tra\s+(?:lai\s+)?(?:he\s+thong|server|may\s+chu|service|dich\s+vu|ha\s+tang|tinh\s+trang)\b/iu,
   /tình\s+trạng\s+(?:hệ\s+thống|server|máy\s+chủ|dịch\s+vụ)|\btinh\s+trang\s+(?:he\s+thong|server|may\s+chu|dich\s+vu)\b/iu,
+  /(?:xem|đọc)\s+(?:lại\s+)?log\b|\b(?:xem|doc)\s+(?:lai\s+)?log\b/iu,
 ];
 
 const SYSTEM_WIDE_PATTERNS: readonly RegExp[] = [
@@ -312,8 +315,16 @@ const DEEP_AUDIT_SECURITY_PATTERNS: readonly RegExp[] = [
   /thẩm\s+định/iu,
 ];
 
+/** Debug symptoms that need investigation, even when no file or tech term is named. */
+const DEBUG_SYMPTOM_RE =
+  /\b(?:crashes|crashed|crashing)\b|\bfind out why\b|\bstack ?trace\b|bị\s+(?:crash|treo|lỗi|sập|văng)|\bbi\s+(?:crash|treo|loi|sap|vang)\b|tìm nguyên nhân|\btim nguyen nhan\b|báo lỗi|\bbao loi\b/iu;
+
+/** Small code requests (rename, write a function) that should not stay on fast. */
+const SMALL_CODE_REQUEST_RE =
+  /\brename\b|đổi tên (?:biến|hàm|file|class)|\bdoi ten (?:bien|ham|file|class)\b|\bwrite\s+(?:a\s+|an\s+)?(?:\w+\s+)?(?:function|script|class)\b|viết (?:hàm|script)|\bviet (?:ham|script)\b/iu;
+
 const SYSTEM_MUTATION_RE =
-  /\b(?:implement|refactor|optimize|add|update|fix|upgrade|create|build|migrate|patch)\b|triển khai|\btrien khai\b|tái cấu trúc|\btai cau truc\b|tối ưu|\btoi uu\b|cập nhật|\bcap nhat\b|nâng cấp|\bnang cap\b|sửa lỗi|\bsua loi\b/iu;
+  /\b(?:implement|refactor|optimize|add|update|fix|upgrade|create|build|migrate|patch)\b|triển khai|\btrien khai\b|tái cấu trúc|\btai cau truc\b|tối ưu|\btoi uu\b|ưu h(?:óa|oá)|\buu hoa\b|cập nhật|\bcap nhat\b|nâng cấp|\bnang cap\b|sửa lỗi|\bsua loi\b/iu;
 
 const IMAGE_ATTACHMENT_RE = /hình ảnh đính kèm|ảnh đính kèm|\[attached images?\]|attached image/i;
 
@@ -368,11 +379,12 @@ const IMPERATIVE_PATTERNS: readonly RegExp[] = [
   /(?<!sáng\s)(?<![\p{L}\p{N}_])tạo(?![\p{L}\p{N}_])/iu,
   /(?<!xem\s)(?<![\p{L}\p{N}_])thêm(?![\p{L}\p{N}_])|(?:^|[.,;:\n]\s*)them\s+(?:lenh|tinh nang|chuc nang|file|tep|muc|test|mo ta|description|flag|option|cot|bang|cau hinh|setting)\b/iu,
   /(?<![\p{L}\p{N}_])sửa(?![\p{L}\p{N}_])|\bsua\b/iu,
-  /(?<![\p{L}\p{N}_])xóa(?![\p{L}\p{N}_])|\bxoa\b/iu,
+  /(?<![\p{L}\p{N}_])(?:xóa|xoá)(?![\p{L}\p{N}_])|\bxoa\b/iu,
   /cập nhật|\bcap nhat\b/i,
   /nâng cấp|\bnang cap\b/i,
   /chuyển đổi|\bchuyen doi\b/i,
   /tích hợp|\btich hop\b/i,
+  OPTIMIZE_RE,
 ];
 
 const OUTPUT_FORMAT_PATTERNS: readonly RegExp[] = [
@@ -438,7 +450,7 @@ const NUMBERED_LIST_LINE_RE = /^\s*\d+[.)]\s+\S/gm;
 const BULLET_LIST_LINE_RE = /^\s*[-*]\s+\S/gm;
 
 const ACTION_CLAUSE_VERB_RE =
-  /\b(?:audit|review|implement|refactor|optimize|add|update|fix|upgrade|create|build|migrate|design|verify|test)\b|rà lại|\bra lai\b|rà soát|\bra soat\b|tối ưu|\btoi uu\b|triển khai|\btrien khai\b|cập nhật|\bcap nhat\b|nâng cấp|\bnang cap\b|thiết kế|\bthiet ke\b|tham khảo|\btham khao\b|sửa lỗi|\bsua loi\b/i;
+  /\b(?:audit|review|implement|refactor|optimize|add|update|fix|upgrade|create|build|migrate|design|verify|test)\b|rà lại|\bra lai\b|rà soát|\bra soat\b|tối ưu|\btoi uu\b|ưu h(?:óa|oá)|\buu hoa\b|triển khai|\btrien khai\b|cập nhật|\bcap nhat\b|nâng cấp|\bnang cap\b|thiết kế|\bthiet ke\b|tham khảo|\btham khao\b|sửa lỗi|\bsua loi\b/i;
 
 function countPatternHits(text: string, patterns: readonly RegExp[]): number {
   let count = 0;
@@ -520,7 +532,8 @@ function computeConfidence(
  * Security invariant: never echoes raw prompt text inside signals or reason.
  */
 export function classifyPromptForTier(prompt: string): AutoRouteClassification {
-  const normalized = prompt.replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').trim();
+  // macOS/iOS can send decomposed (NFD) Vietnamese; every pattern below is NFC.
+  const normalized = prompt.normalize('NFC').replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').trim();
   const lower = normalized.toLowerCase();
 
   const reasoningHitCount = countPatternHits(lower, REASONING_PATTERNS);
@@ -649,6 +662,13 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     signals.push(floorRule);
   } else if (
     (recommendedTier === 'fast' || recommendedTier === 'low') &&
+    DEBUG_SYMPTOM_RE.test(lower)
+  ) {
+    recommendedTier = 'medium';
+    floorRule = 'floor:debug_symptom';
+    signals.push(floorRule);
+  } else if (
+    (recommendedTier === 'fast' || recommendedTier === 'low') &&
     effectiveMultiStepHits >= 2 &&
     (imperativeHitCount >= 1 || creativeHitCount >= 1)
   ) {
@@ -663,6 +683,10 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
   ) {
     recommendedTier = 'low';
     floorRule = 'floor:targeted_edit';
+    signals.push(floorRule);
+  } else if (recommendedTier === 'fast' && SMALL_CODE_REQUEST_RE.test(lower)) {
+    recommendedTier = 'low';
+    floorRule = 'floor:small_code_request';
     signals.push(floorRule);
   } else if (recommendedTier === 'fast' && opsDiagnosticHitCount >= 1) {
     recommendedTier = 'low';
