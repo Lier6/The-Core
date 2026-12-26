@@ -21,6 +21,7 @@ export interface RouteRequest {
   preferredProvider?: string;
   profile?: string;
   requiredCapabilities?: readonly string[];
+  preferredCapabilities?: readonly string[];
   capabilityMode?: CapabilityMode;
   allowCrossTierFallback?: boolean;
   dryRun?: boolean;
@@ -48,6 +49,7 @@ export interface RouteDecision {
   isCrossTierFallback: boolean;
   isModelFallback?: boolean;
   capabilityMatched?: boolean;
+  matchedPreferredCapabilities?: string[];
   excludedGroups: string[];
   excludedModels?: string[];
   fallbackCandidates?: RouteFallbackCandidate[];
@@ -121,6 +123,27 @@ function groupSatisfiesCapabilities(
     }
   }
   return true;
+}
+
+function scorePreferredCapabilities(
+  group: ModelGroupConfig,
+  preferredCapabilitiesLower: readonly string[],
+): { matches: string[]; score: number } {
+  if (preferredCapabilitiesLower.length === 0 || !group.capabilities || group.capabilities.length === 0) {
+    return { matches: [], score: 0 };
+  }
+  const groupCaps = new Set(group.capabilities.map((c) => c.toLowerCase()));
+  const matches: string[] = [];
+  let score = 0;
+  const total = preferredCapabilitiesLower.length;
+  for (let i = 0; i < total; i++) {
+    const cap = preferredCapabilitiesLower[i]!;
+    if (groupCaps.has(cap)) {
+      matches.push(cap);
+      score += total - i;
+    }
+  }
+  return { matches, score };
 }
 
 function orderedEligibleModelsForGroup(
@@ -245,6 +268,8 @@ export class DynamicRouter {
       req.excludeModels,
     );
     const { lowerSet: requiredCapsLower } = normalizeStringList(req.requiredCapabilities);
+    const { list: normalizedPreferredCaps } = normalizeStringList(req.preferredCapabilities);
+    const preferredCapsLower = normalizedPreferredCaps.map((c) => c.toLowerCase());
     const capabilityMode: CapabilityMode =
       req.capabilityMode ?? config.routing?.capabilityMode ?? DEFAULT_CAPABILITY_MODE;
     const preferredModelTrimmed = req.preferredModel?.trim() || undefined;
@@ -264,6 +289,8 @@ export class DynamicRouter {
       primaryDefault: string | undefined;
       modelMatched: boolean;
       capMatched: boolean;
+      preferredCapMatches: string[];
+      preferredCapScore: number;
       providerMatched: boolean;
       state: BreakerState;
       isProbe: boolean;
@@ -290,7 +317,7 @@ export class DynamicRouter {
         const { models, primaryDefault, disabledByProfile, preferredModelMatched } =
           orderedEligibleModelsForGroup(group, {
             preferredModel: preferredModelTrimmed,
-            profile: req.profile,
+            profile: req.profile ?? (group.profiles?.[candidateTier] ? candidateTier : undefined),
             excludedModelsLower,
           });
         if (disabledByProfile || models.length === 0) {
@@ -309,6 +336,7 @@ export class DynamicRouter {
           continue;
         }
 
+        const prefMatch = scorePreferredCapabilities(group, preferredCapsLower);
         validSlots.push({
           tier: candidateTier,
           tIdx,
@@ -319,6 +347,8 @@ export class DynamicRouter {
           primaryDefault,
           modelMatched: preferredModelMatched,
           capMatched: groupSatisfiesCapabilities(group, requiredCapsLower),
+          preferredCapMatches: prefMatch.matches,
+          preferredCapScore: prefMatch.score,
           providerMatched: preferredProviderLower
             ? group.provider.toLowerCase() === preferredProviderLower
             : true,
@@ -340,10 +370,13 @@ export class DynamicRouter {
         const providerMatched = preferredProviderLower
           ? group.provider.toLowerCase() === preferredProviderLower
           : false;
+        const homeTier = TIER_NAMES.find((t) => config.tiers[t]?.groups.includes(group.id)) ?? req.tier;
+        const profileKey =
+          req.profile ?? (group.profiles?.[req.tier] ? req.tier : group.profiles?.[homeTier] ? homeTier : undefined);
         const { models, primaryDefault, disabledByProfile, preferredModelMatched } =
           orderedEligibleModelsForGroup(group, {
             preferredModel: preferredModelTrimmed,
-            profile: req.profile,
+            profile: profileKey,
             excludedModelsLower,
           });
         if (disabledByProfile || models.length === 0) {
@@ -365,7 +398,7 @@ export class DynamicRouter {
           continue;
         }
 
-        const homeTier = TIER_NAMES.find((t) => config.tiers[t]?.groups.includes(group.id)) ?? req.tier;
+        const prefMatch = scorePreferredCapabilities(group, preferredCapsLower);
         validSlots.push({
           tier: homeTier,
           tIdx: tierChain.length,
@@ -376,6 +409,8 @@ export class DynamicRouter {
           primaryDefault,
           modelMatched: preferredModelMatched,
           capMatched: groupSatisfiesCapabilities(group, requiredCapsLower),
+          preferredCapMatches: prefMatch.matches,
+          preferredCapScore: prefMatch.score,
           providerMatched: preferredProviderLower ? providerMatched : true,
           state: check.state,
           isProbe: check.isProbe,
@@ -402,6 +437,9 @@ export class DynamicRouter {
       } else {
         if (a.tIdx !== b.tIdx) return a.tIdx - b.tIdx;
         if (a.capMatched !== b.capMatched) return a.capMatched ? -1 : 1;
+      }
+      if (a.preferredCapScore !== b.preferredCapScore) {
+        return b.preferredCapScore - a.preferredCapScore;
       }
       return a.gIdx - b.gIdx;
     });
@@ -440,11 +478,11 @@ export class DynamicRouter {
     const isFallback = isCrossTier || isGroupFallback || isModelFallback;
 
     const fallbackCandidates: RouteFallbackCandidate[] = [];
-    const seenCandidateKeys = new Set<string>([`${winner.groupId}::${modelId}`]);
+    const seenCandidateKeys = new Set<string>([`${winner.group.provider.toLowerCase()}::${modelId.toLowerCase()}`]);
 
     for (const slot of rankedSlots) {
       for (const candidateModel of slot.models) {
-        const key = `${slot.groupId}::${candidateModel}`;
+        const key = `${slot.group.provider.toLowerCase()}::${candidateModel.toLowerCase()}`;
         if (seenCandidateKeys.has(key)) continue;
         seenCandidateKeys.add(key);
         fallbackCandidates.push({
@@ -491,6 +529,9 @@ export class DynamicRouter {
       isCrossTierFallback: isCrossTier,
       ...(isModelFallback ? { isModelFallback: true } : {}),
       ...(requiredCapsLower.size > 0 ? { capabilityMatched: winner.capMatched } : {}),
+      ...(winner.preferredCapMatches.length > 0
+        ? { matchedPreferredCapabilities: winner.preferredCapMatches }
+        : {}),
       excludedGroups: normalizedExcluded,
       ...(normalizedExcludedModels.length > 0 ? { excludedModels: normalizedExcludedModels } : {}),
       ...(fallbackCandidates.length > 0 ? { fallbackCandidates } : {}),

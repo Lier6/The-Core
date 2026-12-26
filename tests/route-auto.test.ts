@@ -460,3 +460,207 @@ test('Regression: breaker probe preservation, dryRun, capabilityMode, undeclared
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('2D Workload-Role routing, ops_diagnostic check, failover dedup, and clean decomposition notes', () => {
+  // 1. "check lại hệ thống" must classify as ops_diagnostic / low with score > 0
+  const opsVi = classifyPromptForTier('check lại hệ thống');
+  assert.equal(opsVi.recommendedTier, 'low');
+  assert.equal(opsVi.category, 'ops_diagnostic');
+  assert.equal(opsVi.workloadRole, 'ops_diagnostic');
+  assert.ok(opsVi.score > 0, `expected score > 0, got ${opsVi.score}`);
+  assert.ok(opsVi.signals.includes('floor:ops_diagnostic'));
+  assert.deepEqual(opsVi.preferredCapabilities, ['ops', 'code']);
+
+  const opsEn = classifyPromptForTier('health check server logs');
+  assert.equal(opsEn.workloadRole, 'ops_diagnostic');
+  assert.ok(opsEn.score > 0);
+
+  // Bare status ping remains fast_triage
+  const ping = classifyPromptForTier('hello, ping status');
+  assert.equal(ping.recommendedTier, 'fast');
+  assert.equal(ping.category, 'quick_lookup');
+  assert.equal(ping.workloadRole, 'fast_triage');
+
+  // 2. Single-pass quotaOptimizationNote backticks category (no broken _quick_lookup_ italics)
+  const singlePlan = planLoadDecomposition('hello, ping status', ping);
+  assert.equal(singlePlan.shouldDecompose, false);
+  assert.ok(singlePlan.quotaOptimizationNote.includes('`quick_lookup`'));
+  assert.equal(/orca|hermes/i.test(singlePlan.quotaOptimizationNote), false);
+
+  // Multi-phase plan exposes coordinatorCapabilities/workerCapabilities without Orca/Hermes strings
+  const archPrompt = 'Thiết kế kiến trúc bảo mật và sửa lỗi trong src/router.ts với tests/router.test.ts';
+  const archCls = classifyPromptForTier(archPrompt);
+  const archPlan = planLoadDecomposition(archPrompt, archCls);
+  assert.equal(archPlan.shouldDecompose, true);
+  assert.ok(archPlan.coordinatorCapabilities?.includes('architecture'));
+  assert.ok(archPlan.workerCapabilities?.includes('code'));
+  assert.equal(/orca|hermes/i.test(archPlan.quotaOptimizationNote), false);
+
+  // 3. Failover candidates deduplicate identical (provider, modelId) across groups
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-dedup-'));
+  const dedupConfig = path.join(tmpDir, 'routing.json');
+  fs.writeFileSync(
+    dedupConfig,
+    JSON.stringify({
+      schemaVersion: 3,
+      groups: {
+        'fast-a': {
+          provider: 'agy-cli',
+          models: ['shared-low', 'backup-fast'],
+          defaultModel: 'shared-low',
+          enabled: true,
+        },
+        'light-b': {
+          provider: 'agy-cli',
+          models: ['shared-low', 'light-med'],
+          defaultModel: 'shared-low',
+          enabled: true,
+        },
+      },
+      tiers: {
+        high: { groups: ['light-b'], fallbackTiers: [] },
+        medium: { groups: ['light-b'], fallbackTiers: [] },
+        low: { groups: ['light-b', 'fast-a'], fallbackTiers: ['fast'] },
+        fast: { groups: ['fast-a', 'light-b'], fallbackTiers: ['low'] },
+      },
+      breaker: {
+        rateLimitThreshold: 2,
+        rateLimitCooldownMs: 30000,
+        rateLimitMaxCooldownMs: 180000,
+        quotaCooldownMs: 3600000,
+        halfOpenMaxProbes: 1,
+      },
+    }),
+  );
+  const dedupStore = new RoutingConfigStore({ configPath: dedupConfig });
+  try {
+    const dedupRouter = new DynamicRouter({ configStore: dedupStore });
+    const fastRoute = dedupRouter.route({ tier: 'fast' });
+    assert.equal(fastRoute.modelId, 'shared-low');
+    const dupes = (fastRoute.fallbackCandidates ?? []).filter(
+      (c) => c.provider === 'agy-cli' && c.modelId === 'shared-low',
+    );
+    assert.equal(dupes.length, 0, 'fallbackCandidates must not repeat primary provider::modelId');
+    assert.ok(fastRoute.fallbackCandidates!.some((c) => c.modelId === 'backup-fast'));
+    assert.ok(fastRoute.fallbackCandidates!.some((c) => c.modelId === 'light-med'));
+  } finally {
+    dedupStore.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // 4. Specialty config routes: agentic-coder > system-architect (Neon > Carbon), native orchestrators, and claude-opus via profiles[tier]
+  const specialtyConfigPath = path.join(REPO_ROOT, 'config', 'routing.specialty.example.json');
+  const specialtyStore = new RoutingConfigStore({ configPath: specialtyConfigPath });
+  try {
+    const specialtyRouter = new DynamicRouter({ configStore: specialtyStore });
+
+    // fast / fast_triage -> fast-triage
+    const fastCls = classifyPromptForTier('hello, ping status');
+    assert.equal(fastCls.recommendedTier, 'fast');
+    assert.equal(fastCls.workloadRole, 'fast_triage');
+    assert.equal(
+      specialtyRouter.route({ tier: fastCls.recommendedTier, preferredCapabilities: fastCls.preferredCapabilities }).groupId,
+      'fast-triage',
+    );
+
+    // low / ops_diagnostic -> light-ops
+    const opsCls = classifyPromptForTier('check lại hệ thống');
+    assert.equal(opsCls.recommendedTier, 'low');
+    assert.equal(opsCls.workloadRole, 'ops_diagnostic');
+    assert.equal(
+      specialtyRouter.route({ tier: opsCls.recommendedTier, preferredCapabilities: opsCls.preferredCapabilities }).groupId,
+      'light-ops',
+    );
+
+    // medium / agentic_coding -> orchestrator-coder
+    const medCls = classifyPromptForTier('Thêm lệnh /usage với SQLite WAL và viết test cho router');
+    assert.equal(medCls.recommendedTier, 'medium');
+    assert.equal(medCls.workloadRole, 'agentic_coding');
+    const medRoute = specialtyRouter.route({
+      tier: medCls.recommendedTier,
+      preferredCapabilities: medCls.preferredCapabilities,
+    });
+    assert.equal(medRoute.groupId, 'orchestrator-coder');
+    assert.equal(medRoute.modelId, 'orchestrator-coder');
+
+    // high single-repo / deep_architect -> agentic-coder (Neon > Carbon)
+    const singleArchCls = classifyPromptForTier('Thiết kế kiến trúc cho module router mới');
+    assert.equal(singleArchCls.recommendedTier, 'high');
+    assert.equal(singleArchCls.workloadRole, 'deep_architect');
+    const singleArchRoute = specialtyRouter.route({
+      tier: singleArchCls.recommendedTier,
+      preferredCapabilities: singleArchCls.preferredCapabilities,
+    });
+    assert.equal(singleArchRoute.groupId, 'agentic-coder');
+    assert.equal(singleArchRoute.modelId, 'agentic-coder-high');
+
+    // high security audit / deep_audit -> system-architect (Carbon)
+    const auditCls = classifyPromptForTier('Audit bảo mật và tìm lỗ hổng race condition trong router');
+    assert.equal(auditCls.recommendedTier, 'high');
+    assert.equal(auditCls.workloadRole, 'deep_audit');
+    const auditRoute = specialtyRouter.route({
+      tier: auditCls.recommendedTier,
+      preferredCapabilities: auditCls.preferredCapabilities,
+    });
+    assert.equal(auditRoute.groupId, 'system-architect');
+    assert.equal(auditRoute.modelId, 'system-architect-high');
+
+    // high read-only system-wide / system_architect -> system-architect (Carbon)
+    const sysArchCls = classifyPromptForTier('Thiết kế kiến trúc toàn hệ thống cho 4 repo liên quan core và Assistant');
+    assert.equal(sysArchCls.recommendedTier, 'high');
+    assert.equal(sysArchCls.workloadRole, 'system_architect');
+    const sysArchRoute = specialtyRouter.route({
+      tier: sysArchCls.recommendedTier,
+      preferredCapabilities: sysArchCls.preferredCapabilities,
+    });
+    assert.equal(sysArchRoute.groupId, 'system-architect');
+    assert.equal(sysArchRoute.modelId, 'system-architect-high');
+
+    // high mutating system-wide / system_architect -> orchestrator-system (Orchestrator Carbon)
+    const sysImplCls = classifyPromptForTier(
+      'Rà lại 4 repo liên quan core và Assistant, tái cấu trúc toàn bộ hệ thống và triển khai',
+    );
+    assert.equal(sysImplCls.recommendedTier, 'high');
+    assert.equal(sysImplCls.workloadRole, 'system_architect');
+    assert.ok(sysImplCls.preferredCapabilities.includes('orchestrator_system'));
+    const sysImplRoute = specialtyRouter.route({
+      tier: sysImplCls.recommendedTier,
+      preferredCapabilities: sysImplCls.preferredCapabilities,
+    });
+    assert.equal(sysImplRoute.groupId, 'orchestrator-system');
+    assert.equal(sysImplRoute.modelId, 'orchestrator-system');
+
+    // Enabling claude-opus with preferredProvider routes via profiles[tier]
+    const rawSpecialty = JSON.parse(fs.readFileSync(specialtyConfigPath, 'utf8')) as {
+      groups: Record<string, { disabled?: boolean }>;
+    };
+    rawSpecialty.groups['claude-opus']!.disabled = false;
+    const tmpSpecDir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-spec-claude-'));
+    const tmpSpecPath = path.join(tmpSpecDir, 'routing.json');
+    fs.writeFileSync(tmpSpecPath, JSON.stringify(rawSpecialty, null, 2));
+    const specStore2 = new RoutingConfigStore({ configPath: tmpSpecPath });
+    try {
+      const r2 = new DynamicRouter({ configStore: specStore2 });
+      const opusHigh = r2.route({
+        tier: 'high',
+        preferredProvider: 'claude-cli',
+        preferredCapabilities: ['system_architecture', 'deep_reasoning'],
+      });
+      assert.equal(opusHigh.groupId, 'claude-opus');
+      assert.equal(opusHigh.modelId, 'claude-heavy-high');
+
+      const opusMed = r2.route({
+        tier: 'medium',
+        preferredProvider: 'claude-cli',
+        preferredCapabilities: ['architecture', 'deep_reasoning'],
+      });
+      assert.equal(opusMed.groupId, 'claude-opus');
+      assert.equal(opusMed.modelId, 'claude-heavy-medium');
+    } finally {
+      specStore2.close();
+      fs.rmSync(tmpSpecDir, { recursive: true, force: true });
+    }
+  } finally {
+    specialtyStore.close();
+  }
+});
