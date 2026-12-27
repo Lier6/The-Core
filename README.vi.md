@@ -63,6 +63,12 @@ Clone vào `~/apps` (không đặt thẳng vào `/opt`), rồi dán **1 prompt c
 
 ## Lệnh CLI nhanh
 
+Chạy thử (chỉ đọc, không ghi gì):
+
+```bash
+node bin/the-core.ts route auto --prompt "sửa lỗi chính tả trong README" --dry-run --json
+```
+
 ```bash
 node bin/the-core.ts config validate --json
 node bin/the-core.ts route auto --prompt "..." [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--dry-run] --json
@@ -77,9 +83,14 @@ node bin/the-core.ts learning unlock <id> --confirm-unlock <id> --reason <text> 
 node bin/the-core.ts learning sync --check --json
 node bin/the-core.ts skills propose [--tag <tag>] [--dry-run] --json
 node bin/the-core.ts selfcheck --strict --json
+node bin/the-core.ts handoff [--query <text>] [--compact] --json
+node bin/the-core.ts radar config validate --json
+node bin/the-core.ts radar scan [--dry-run] --json
 node bin/the-core.ts insight --json
 npm test
 ```
+
+`learning unlock` mặc định bị tắt: phải đặt `THE_CORE_ALLOW_UNLOCK=1` cho lệnh đó.
 
 *(Khi ghép cặp với **the Assistant**, chính sách ghim model và ưu tiên capability đổi nóng trực tiếp trên Discord qua bảng `/model`.)*
 

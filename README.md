@@ -63,6 +63,12 @@ Clone into `~/apps` (never `/opt`), then paste **one prompt** into your existing
 
 ## Quick CLI Reference
 
+Try it (read-only, nothing is written):
+
+```bash
+node bin/the-core.ts route auto --prompt "fix a typo in the README" --dry-run --json
+```
+
 ```bash
 node bin/the-core.ts config validate --json
 node bin/the-core.ts route auto --prompt "..." [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--dry-run] --json
@@ -77,9 +83,14 @@ node bin/the-core.ts learning unlock <id> --confirm-unlock <id> --reason <text> 
 node bin/the-core.ts learning sync --check --json
 node bin/the-core.ts skills propose [--tag <tag>] [--dry-run] --json
 node bin/the-core.ts selfcheck --strict --json
+node bin/the-core.ts handoff [--query <text>] [--compact] --json
+node bin/the-core.ts radar config validate --json
+node bin/the-core.ts radar scan [--dry-run] --json
 node bin/the-core.ts insight --json
 npm test
 ```
+
+`learning unlock` is disabled by default: set `THE_CORE_ALLOW_UNLOCK=1` for that command.
 
 *(When paired with **the Assistant**, routing policies such as flexible/strict model pinning and tier/capability priority can be toggled live in Discord via `/model`.)*
 
