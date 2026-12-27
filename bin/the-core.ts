@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { DEFAULT_STALE_DAYS, maintainMemory } from '../src/memory/maintain.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { GroupCircuitBreaker } from '../src/circuit-breaker/index.ts';
@@ -797,7 +798,24 @@ function cmdMemory(args: string[]): number {
       return 0;
     }
 
-    throw new CliUsageError('Usage: node bin/the-core.ts memory <add|search|rebuild> [options]');
+    if (sub === 'maintain') {
+      const daysRaw = getFlagValue(rest, '--stale-days');
+      const staleDays = daysRaw ? Number(daysRaw) : DEFAULT_STALE_DAYS;
+      if (!Number.isInteger(staleDays) || staleDays < 30) {
+        throw new CliUsageError('--stale-days must be an integer >= 30.');
+      }
+      const res = maintainMemory(store, { apply: rest.includes('--apply'), staleDays });
+      const safeRes = redactDiagnosticUnknown({ ok: true, ...res }) as typeof res & { ok: boolean };
+      if (asJson) {
+        console.log(JSON.stringify(safeRes, null, 2));
+      } else {
+        console.log(`${safeRes.applied ? 'APPLIED' : 'DRY_RUN'} scanned=${safeRes.scanned} actions=${safeRes.actions.length}`);
+        for (const item of safeRes.actions) console.log(`- ${item.action} ${item.id}: ${item.title}`);
+      }
+      return 0;
+    }
+
+    throw new CliUsageError('Usage: node bin/the-core.ts memory <add|search|rebuild|maintain> [options]');
   } finally {
     store.close();
   }

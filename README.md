@@ -58,6 +58,7 @@ node bin/the-core.ts route decompose --prompt "..." --json
 node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
 node bin/the-core.ts memory search "stream-json" [--compact] [--max-chars <n>] --json
 node bin/the-core.ts memory rebuild --json
+node bin/the-core.ts memory maintain [--apply] [--stale-days <n>=180] --json  # merge duplicates, archive stale unverified lessons (dry run without --apply)
 node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
 node bin/the-core.ts learning lock <id> --json
 node bin/the-core.ts learning locked --json
