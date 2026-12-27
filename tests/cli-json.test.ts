@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, before, describe, it } from 'node:test';
 import { inspectMemoryDriftReadOnly, MemoryStore } from '../src/memory/index.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
@@ -19,6 +19,16 @@ function runCli(args: string[], env?: NodeJS.ProcessEnv) {
 }
 
 describe('CLI JSON standardization, error envelope, handoff --json, and migrated memory', () => {
+  // A fresh clone has no SQLite index (gitignored); build it so these tests do not depend on local state.
+  before(() => {
+    const store = new MemoryStore({ rootDir: REPO_ROOT });
+    try {
+      store.rebuildFromMarkdown();
+    } finally {
+      store.close();
+    }
+  });
+
   const tempDirs: string[] = [];
 
   function makeTempDir(prefix = 'agy-v3-cli-'): string {
@@ -134,7 +144,7 @@ describe('CLI JSON standardization, error envelope, handoff --json, and migrated
     assert.equal(payload.memory.hits[0]?.id, 'agy-cli-stdin-and-effort-normalization');
     assert.equal(payload.skills.loadedCount, 0);
     assert.equal(payload.skills.blockedCount, 0);
-    assert.match(payload.compactText, /\[HANDOFF — the-core\]/i);
+    assert.ok(payload.compactText.includes(`[HANDOFF — ${path.basename(REPO_ROOT)}]`));
   });
 
   it('indexes sample lessons from data/memory/*.md into SQLite FTS5 with fallback support', () => {
