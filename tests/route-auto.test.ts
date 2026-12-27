@@ -673,3 +673,24 @@ test('specialty example keeps system_architecture on claude-opus (Opus is the sy
   assert.ok(caps.includes('system_architecture'), 'claude-opus must declare system_architecture');
   assert.ok(caps.includes('deep_reasoning'), 'claude-opus must declare deep_reasoning');
 });
+
+test('specialty example keeps Haiku on fast only: Claude low routes to Sonnet', () => {
+  const raw = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, 'config', 'routing.specialty.example.json'), 'utf8'),
+  ) as { groups: Record<string, { disabled?: boolean }> };
+  raw.groups['claude-sonnet']!.disabled = false;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'core-claude-tiers-'));
+  const tmpPath = path.join(tmpDir, 'routing.json');
+  fs.writeFileSync(tmpPath, JSON.stringify(raw));
+  const store = new RoutingConfigStore({ configPath: tmpPath });
+  try {
+    const router = new DynamicRouter({ configStore: store });
+    const low = router.route({ tier: 'low', preferredProvider: 'claude-cli' });
+    assert.equal(low.modelId, 'claude-heavy-medium');
+    const fast = router.route({ tier: 'fast', preferredProvider: 'claude-cli' });
+    assert.equal(fast.modelId, 'claude-light-low');
+  } finally {
+    store.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
