@@ -12,30 +12,88 @@
 
 ---
 
-## Nó giúp bạn làm được gì?
+## Bắt đầu nhanh
 
-- **Dùng tiết kiệm quota AI hơn:** Tự phân loại việc dễ / vừa / khó (cả tiếng Việt lẫn tiếng Anh) mà không tốn thêm token AI.
-- **Không phải sửa lại lỗi cũ hai lần:** Lưu lại các bài học đã kiểm chứng dưới dạng file Markdown dễ tìm kiếm và cho phép khoá chặt bài học quan trọng.
-- **An toàn mặc định:** Tự chặn đọc/ghi file `.env` chứa mật khẩu, chặn đường dẫn lạ và che bớt token/secret trong kết quả.
-- **Dùng lẻ hay ghép cặp đều tiện:** Chạy gọn trong terminal/editor (không có dịch vụ chạy ngầm), hoặc ghép cùng **the Assistant** khi muốn điều khiển từ xa qua Discord.
+Cần Node.js 24+ và Git. Clone vào thư mục của bạn, ví dụ `~/apps` (không đặt vào `/opt`):
+
+```bash
+mkdir -p ~/apps && cd ~/apps
+git clone https://github.com/Lier6/The-Core.git the-core
+cd the-core
+cp -n config/routing.preset.agy-claude.example.json config/routing.local.json
+node bin/the-core.ts memory rebuild --json
+node bin/the-core.ts route auto --prompt "sửa lỗi chính tả trong README" --dry-run --json
+```
+
+`cp -n` không ghi đè `routing.local.json` đã có. Các nhóm `claude-*` trong preset mặc định tắt ([chi tiết](#preset-phân-loại-sẵn-configroutingpresetagy-claudeexamplejson)). `route auto --dry-run` không ghi gì.
+
+Muốn nhờ AI CLI (`agy`, `claude`, hoặc `codex`) làm hộ? Dán 1 prompt có sẵn trong [`docs/SETUP.vi.md`](./docs/SETUP.vi.md) ([English](./docs/SETUP.md)).
 
 ---
 
-## Ưu & Khuyết điểm
+## Nó giúp bạn làm được gì?
 
-### Ưu điểm nổi bật
-- **Không phụ thuộc thư viện ngoài:** Chỉ dùng sẵn Node.js 24 nên rất nhẹ, nhanh và dễ kiểm tra an toàn.
-- **Tri thức nằm hoàn toàn trên máy bạn:** Bài học là file Markdown bình thường — mở đọc, sao lưu hay mang sang chỗ khác đều dễ.
-- **Không bị lẫn giữa các dự án:** Bài học dự án A tách riêng với dự án B; bài học quan trọng có thể khoá cố định không bị cũ dần hay ghi đè.
-- **Bảo vệ hạn mức tài khoản AI:** Tách riêng lỗi "nghỉ ngắn vì gọi nhanh" (`429`) với lỗi "hết quota" để tự hồi phục hợp lý.
-- **Sạch sẽ, không phình to:** Không chứa bot chat, daemon chạy nền hay web server.
+- **Dùng tiết kiệm quota AI hơn:** tự phân loại việc dễ / khó (tiếng Việt lẫn tiếng Anh) không tốn token AI, và tách lỗi "gọi quá nhanh" (`429`) với "hết quota".
+- **Không phải sửa lại lỗi cũ hai lần:** lưu bài học đã kiểm chứng thành file Markdown của riêng bạn, tìm kiếm, sao lưu hay mở đọc mà không cần công cụ này.
+- **Không lẫn giữa các dự án:** bài học dự án A tách riêng dự án B; bài quan trọng khoá được, không bị ghi đè hay cũ dần.
+- **An toàn mặc định:** chặn file `.env` chứa mật khẩu, chặn đường dẫn lạ và che token/secret trong kết quả.
+- **Nhẹ và dễ kiểm tra:** chỉ dùng sẵn Node.js 24, không có web server, bot chat hay daemon chạy nền.
+- **Dùng lẻ hay ghép Discord:** chạy trong terminal/editor, hoặc ghép **the Assistant** để điều khiển từ xa.
 
-### Khuyết điểm / Đánh đổi thực tế
-- **Có sẵn preset mẫu + tự khớp version mới:** `config/routing.example.json` giữ tên trung lập để chạy test, còn `config/routing.preset.agy-claude.example.json` là bản phân loại sẵn (Neon / Orchestrator / Carbon / Helium + tùy chọn Claude) copy dùng ngay. Khi **the Assistant** chạy, bộ chuẩn hóa model tự khớp version mới từ `agy models` qua từng đợt update (alias `opus`/`sonnet`/`haiku` cũng tự theo bản mới).
-- **Dùng lẻ chỉ có giao diện chữ (CLI):** Muốn bấm nút và điều khiển trên điện thoại thì kết hợp thêm với **the Assistant**.
-- **Tự chuẩn bị Node 24 và tài khoản AI:** Không tặng sẵn model hay credit miễn phí.
-- **Bộ phân loại dùng quy tắc (heuristic):** Câu chữ quá lạ đôi khi có thể chọn lệch mức — có thể ép lại bằng `--min-tier`, `--escalate-ambiguous` hoặc chỉ định thẳng tier.
-- **Nên dọn dẹp nhẹ định kỳ:** Thỉnh thoảng lưu trữ hoặc nâng cấp bài học cũ sẽ giúp kết quả tìm kiếm luôn chuẩn xác.
+---
+
+## Lệnh CLI
+
+**Định tuyến và cấu hình**
+
+```bash
+node bin/the-core.ts config validate --json
+node bin/the-core.ts route auto --prompt "..." [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--dry-run] --json
+node bin/the-core.ts route decompose --prompt "..." --json
+```
+
+**Bộ nhớ và bài học**
+
+```bash
+node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
+node bin/the-core.ts memory search "stream-json" [--compact] [--max-chars <n>] --json
+node bin/the-core.ts memory rebuild --json
+node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
+node bin/the-core.ts learning lock <id> --json
+node bin/the-core.ts learning locked --json
+node bin/the-core.ts learning unlock <id> --confirm-unlock <id> --reason <text> --json
+node bin/the-core.ts learning sync --check --json
+```
+
+**Skill và radar**
+
+```bash
+node bin/the-core.ts skills propose [--tag <tag>] [--dry-run] --json
+node bin/the-core.ts radar config validate --json
+node bin/the-core.ts radar scan [--dry-run] --json
+```
+
+**Kiểm tra và bàn giao**
+
+```bash
+node bin/the-core.ts selfcheck --strict --json
+node bin/the-core.ts handoff [--query <text>] [--compact] --json
+node bin/the-core.ts insight --json
+npm test
+```
+
+`learning unlock` mặc định bị tắt: phải đặt `THE_CORE_ALLOW_UNLOCK=1` cho lệnh đó.
+
+*(Khi ghép cặp với **the Assistant**, chính sách ghim model và ưu tiên capability đổi nóng trực tiếp trên Discord qua bảng `/model`.)*
+
+---
+
+## Giới hạn
+
+- **Chỉ có giao diện chữ (CLI):** muốn bấm nút trên điện thoại thì ghép **the Assistant**.
+- **Tự chuẩn bị Node 24 và AI CLI:** không kèm model hay credit miễn phí.
+- **Bộ phân loại dùng quy tắc:** câu chữ lạ có thể lệch mức; ép lại bằng `--min-tier`, `--escalate-ambiguous` hoặc chỉ định tier.
+- **Nên dọn định kỳ:** lưu trữ hoặc nâng cấp bài học cũ để kết quả tìm kiếm chuẩn hơn.
 
 ---
 
@@ -51,48 +109,6 @@ Copy thẳng file này sang `config/routing.local.json` thay vì tự điền t�
 | `fast` | `fast-triage` (`gemini-helium-low`) → `light-ops` → `claude-sonnet` *(tùy chọn, Haiku chỉ chạy khi Opus giao)* | Phân loại nhanh, nén log, tra cứu ngắn |
 
 > **Cơ chế tự nhận diện & cập nhật version:** `the-core` là lõi JSON offline thuần túy (không tự gọi `agy models`). Sau khi có tên họ model trong `config/routing.local.json`, **the Assistant** (`src/adapters/agy-model-resolver.ts`) sẽ tự khớp version mới từ `agy models` qua từng đợt phát hành mà bạn không cần sửa JSON tay; riêng alias `opus`/`sonnet`/`haiku` của Claude CLI cũng tự bám bản mới nhất.
-
-## Hướng dẫn cài đặt (Nhờ AI cấu hình trong `~/apps`)
-
-- **Tiếng Việt:** [`docs/SETUP.vi.md`](./docs/SETUP.vi.md)
-- **English:** [`docs/SETUP.md`](./docs/SETUP.md)
-
-Clone vào `~/apps` (không đặt thẳng vào `/opt`), rồi dán **1 prompt có sẵn** vào AI CLI (`agy`, `claude`, hoặc `codex`) để tự copy `config/routing.preset.agy-claude.example.json` sang `config/routing.local.json`, rebuild chỉ mục và chạy kiểm tra.
-
----
-
-## Lệnh CLI nhanh
-
-Chạy thử (chỉ đọc, không ghi gì):
-
-```bash
-node bin/the-core.ts route auto --prompt "sửa lỗi chính tả trong README" --dry-run --json
-```
-
-```bash
-node bin/the-core.ts config validate --json
-node bin/the-core.ts route auto --prompt "..." [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--dry-run] --json
-node bin/the-core.ts route decompose --prompt "..." --json
-node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
-node bin/the-core.ts memory search "stream-json" [--compact] [--max-chars <n>] --json
-node bin/the-core.ts memory rebuild --json
-node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
-node bin/the-core.ts learning lock <id> --json
-node bin/the-core.ts learning locked --json
-node bin/the-core.ts learning unlock <id> --confirm-unlock <id> --reason <text> --json
-node bin/the-core.ts learning sync --check --json
-node bin/the-core.ts skills propose [--tag <tag>] [--dry-run] --json
-node bin/the-core.ts selfcheck --strict --json
-node bin/the-core.ts handoff [--query <text>] [--compact] --json
-node bin/the-core.ts radar config validate --json
-node bin/the-core.ts radar scan [--dry-run] --json
-node bin/the-core.ts insight --json
-npm test
-```
-
-`learning unlock` mặc định bị tắt: phải đặt `THE_CORE_ALLOW_UNLOCK=1` cho lệnh đó.
-
-*(Khi ghép cặp với **the Assistant**, chính sách ghim model và ưu tiên capability đổi nóng trực tiếp trên Discord qua bảng `/model`.)*
 
 ---
 

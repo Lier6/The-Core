@@ -12,30 +12,88 @@
 
 ---
 
-## What It Helps You Do
+## Quick Start
 
-- **Stretch your AI quota further:** Automatically sorts simple vs. complex prompts (in English and Vietnamese) without spending extra AI tokens.
-- **Stop solving the same bug twice:** Saves verified fixes as readable Markdown files you can search instantly, and lets you lock critical lessons permanently.
-- **Keep secrets safe by default:** Blocks reading/writing `.env` password files, rejects unsafe folder links, and hides tokens/keys before printing outputs.
-- **Use alone or pair with Discord:** Runs quietly inside your terminal/editor with zero background servers — or connects to **the Assistant** when you want remote Discord control.
+You need Node.js 24+ and Git. Clone into your own folder such as `~/apps` (never `/opt`):
+
+```bash
+mkdir -p ~/apps && cd ~/apps
+git clone https://github.com/Lier6/The-Core.git the-core
+cd the-core
+cp -n config/routing.preset.agy-claude.example.json config/routing.local.json
+node bin/the-core.ts memory rebuild --json
+node bin/the-core.ts route auto --prompt "fix a typo in the README" --dry-run --json
+```
+
+`cp -n` never overwrites an existing `routing.local.json`. The preset's optional `claude-*` groups stay off until you enable them ([details](#curated-routing-preset-configroutingpresetagy-claudeexamplejson)). `route auto --dry-run` writes nothing.
+
+Prefer to let your AI CLI (`agy`, `claude`, or `codex`) do it? Paste the one prompt from [`docs/SETUP.md`](./docs/SETUP.md) ([Tiếng Việt](./docs/SETUP.vi.md)).
 
 ---
 
-## Pros & Cons
+## What It Helps You Do
 
-### What You'll Love (Pros)
-- **Zero extra dependencies:** Pure Node.js 24 built-ins — tiny, fast, and easy to audit.
-- **You own your memory:** Lessons are plain Markdown files sitting on your drive — easy to read, edit, search, or back up even without this tool.
-- **Keeps projects neatly separated:** Lessons from Project A won't pollute Project B, and critical notes can be locked against edits or aging.
-- **Protects your AI limits:** Separates brief "slow down" (`429`) pauses from longer "quota used up" lockouts so it bounces back gracefully.
-- **No background clutter:** Zero web servers, chat bots, or background daemons live in this repo.
+- **Stretch your AI quota further:** sorts simple vs. complex prompts (English and Vietnamese) without spending AI tokens, and tells brief rate limits (`429`) apart from "quota used up" lockouts.
+- **Stop solving the same bug twice:** saves verified fixes as plain Markdown files you own, can search, back up, and read without this tool.
+- **Keep projects separate:** lessons from Project A don't pollute Project B, and critical ones can be locked against edits and aging.
+- **Keep secrets safe by default:** blocks `.env` password files, rejects unsafe folder links, and hides tokens/keys before printing.
+- **Small and easy to audit:** only Node.js 24 built-ins, with no web server, chat bot, or background daemon.
+- **Alone or with Discord:** runs in your terminal/editor, or connects to **the Assistant** for remote control.
 
-### Honest Trade-Offs (Cons)
-- **Ready-made preset + auto version matching:** `config/routing.example.json` stays neutral for tests, while `config/routing.preset.agy-claude.example.json` ships a ready-to-copy hybrid classification (Neon / Orchestrator / Carbon / Helium + opt-in Claude). Once real family names are in `config/routing.local.json`, **the Assistant** auto-matches new version bumps from `agy models` across releases (and Claude aliases `opus`/`sonnet`/`haiku` auto-track updates).
-- **Text/CLI only by itself:** It has no buttons, chat window, or desktop GUI unless paired with **the Assistant**.
-- **Bring your own Node 24 & AI CLIs:** Ships no built-in AI models or free credits.
-- **Smart router uses pattern rules:** Unusual wording can occasionally land on the wrong tier — override anytime with `--min-tier`, `--escalate-ambiguous`, or an explicit tier.
-- **Periodic tidying helps:** Archiving or promoting old lessons keeps search results sharp as your notebook grows.
+---
+
+## CLI Reference
+
+**Routing and config**
+
+```bash
+node bin/the-core.ts config validate --json
+node bin/the-core.ts route auto --prompt "..." [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--dry-run] --json
+node bin/the-core.ts route decompose --prompt "..." --json
+```
+
+**Memory and learning**
+
+```bash
+node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
+node bin/the-core.ts memory search "stream-json" [--compact] [--max-chars <n>] --json
+node bin/the-core.ts memory rebuild --json
+node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
+node bin/the-core.ts learning lock <id> --json
+node bin/the-core.ts learning locked --json
+node bin/the-core.ts learning unlock <id> --confirm-unlock <id> --reason <text> --json
+node bin/the-core.ts learning sync --check --json
+```
+
+**Skills and radar**
+
+```bash
+node bin/the-core.ts skills propose [--tag <tag>] [--dry-run] --json
+node bin/the-core.ts radar config validate --json
+node bin/the-core.ts radar scan [--dry-run] --json
+```
+
+**Checks and handoff**
+
+```bash
+node bin/the-core.ts selfcheck --strict --json
+node bin/the-core.ts handoff [--query <text>] [--compact] --json
+node bin/the-core.ts insight --json
+npm test
+```
+
+`learning unlock` is disabled by default: set `THE_CORE_ALLOW_UNLOCK=1` for that command.
+
+*(When paired with **the Assistant**, routing policies such as flexible/strict model pinning and tier/capability priority can be toggled live in Discord via `/model`.)*
+
+---
+
+## Limits
+
+- **Text/CLI only:** no buttons or GUI unless paired with **the Assistant**.
+- **Bring your own Node 24 and AI CLIs:** no built-in models or free credits.
+- **The router uses pattern rules:** unusual wording can land on the wrong tier; override with `--min-tier`, `--escalate-ambiguous`, or an explicit tier.
+- **Periodic tidying helps:** archiving or promoting old lessons keeps search sharp.
 
 ---
 
@@ -51,48 +109,6 @@ Copy this ready-made preset straight to `config/routing.local.json` instead of e
 | `fast` | `fast-triage` (`gemini-helium-low`) → `light-ops` → `claude-sonnet` *(opt-in, delegated Haiku only)* | Triage, log compression, quick lookups |
 
 > **How auto-updating works:** `the-core` stays a pure offline JSON router (it does not call `agy models` itself). Once family names are in `config/routing.local.json`, **the Assistant** (`src/adapters/agy-model-resolver.ts`) automatically matches new version numbers from `agy models` across releases, and Claude short aliases (`opus`/`sonnet`/`haiku`) follow the latest release automatically.
-
-## Setup Guide (AI-Assisted, Zero `/opt` Friction)
-
-- **English:** [`docs/SETUP.md`](./docs/SETUP.md)
-- **Tiếng Việt:** [`docs/SETUP.vi.md`](./docs/SETUP.vi.md)
-
-Clone into `~/apps` (never `/opt`), then paste **one prompt** into your existing AI CLI (`agy`, `claude`, or `codex`) to copy `config/routing.preset.agy-claude.example.json` to `config/routing.local.json`, rebuild the search index, and run checks automatically.
-
----
-
-## Quick CLI Reference
-
-Try it (read-only, nothing is written):
-
-```bash
-node bin/the-core.ts route auto --prompt "fix a typo in the README" --dry-run --json
-```
-
-```bash
-node bin/the-core.ts config validate --json
-node bin/the-core.ts route auto --prompt "..." [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--dry-run] --json
-node bin/the-core.ts route decompose --prompt "..." --json
-node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
-node bin/the-core.ts memory search "stream-json" [--compact] [--max-chars <n>] --json
-node bin/the-core.ts memory rebuild --json
-node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
-node bin/the-core.ts learning lock <id> --json
-node bin/the-core.ts learning locked --json
-node bin/the-core.ts learning unlock <id> --confirm-unlock <id> --reason <text> --json
-node bin/the-core.ts learning sync --check --json
-node bin/the-core.ts skills propose [--tag <tag>] [--dry-run] --json
-node bin/the-core.ts selfcheck --strict --json
-node bin/the-core.ts handoff [--query <text>] [--compact] --json
-node bin/the-core.ts radar config validate --json
-node bin/the-core.ts radar scan [--dry-run] --json
-node bin/the-core.ts insight --json
-npm test
-```
-
-`learning unlock` is disabled by default: set `THE_CORE_ALLOW_UNLOCK=1` for that command.
-
-*(When paired with **the Assistant**, routing policies such as flexible/strict model pinning and tier/capability priority can be toggled live in Discord via `/model`.)*
 
 ---
 
