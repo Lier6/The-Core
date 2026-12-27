@@ -20,12 +20,12 @@ Cần Node.js 24+ và Git. Clone vào thư mục của bạn, ví dụ `~/apps` 
 mkdir -p ~/apps && cd ~/apps
 git clone https://github.com/Lier6/The-Core.git the-core
 cd the-core
-cp -n config/routing.preset.agy-claude.example.json config/routing.local.json
+test -f config/routing.local.json || cp config/routing.preset.agy-claude.example.json config/routing.local.json
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts route auto --prompt "sửa lỗi chính tả trong README" --dry-run --json
 ```
 
-`cp -n` không ghi đè `routing.local.json` đã có. Các nhóm `claude-*` trong preset mặc định tắt ([chi tiết](#preset-phân-loại-sẵn-configroutingpresetagy-claudeexamplejson)). `route auto --dry-run` không ghi gì.
+Lệnh `test -f` giúp không ghi đè `routing.local.json` đã có. Các nhóm `claude-*` trong preset mặc định tắt ([chi tiết](#preset-phân-loại-sẵn-configroutingpresetagy-claudeexamplejson)). `route auto --dry-run` không ghi gì.
 
 Muốn nhờ AI CLI (`agy`, `claude`, hoặc `codex`) làm hộ? Dán 1 prompt có sẵn trong [`docs/SETUP.vi.md`](./docs/SETUP.vi.md) ([English](./docs/SETUP.md)).
 

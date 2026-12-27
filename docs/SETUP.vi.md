@@ -19,6 +19,7 @@ Dùng riêng **the Core** ngay trong terminal hoặc trình soạn code — khô
 ```bash
 mkdir -p ~/apps && cd ~/apps
 git clone https://github.com/Lier6/The-Core.git the-core
+cd the-core
 ```
 
 > Đặt repo trong thư mục thuộc quyền user như `~/apps` (không đặt trực tiếp ở `/opt`) để tránh lỗi `Permission denied` và không bị khóa quyền `root`.
@@ -29,7 +30,7 @@ git clone https://github.com/Lier6/The-Core.git the-core
 
 ![Preset phân loại sẵn và cơ chế tự khớp version model](./images/model-mapping.svg)
 
-`the-core` là lõi JSON offline thuần túy (không tự gọi `agy models`). Copy thẳng preset phân loại sẵn `config/routing.preset.agy-claude.example.json` sang `config/routing.local.json` (`neon-coding`, `orchestrator-neon`, `carbon-deep`, `orchestrator-carbon`, `light-ops`, `fast-triage`, kèm tùy chọn `claude-opus`/`claude-sonnet`). Khi ghép cặp với **the Assistant**, version model mới từ `agy models` được tự khớp qua từng đợt update.
+Bắt đầu từ preset phân loại sẵn `config/routing.preset.agy-claude.example.json`. Các nhóm `claude-opus` / `claude-sonnet` mặc định tắt, chỉ bật khi bạn dùng Claude CLI.
 
 Mở AI CLI ngay trong `~/apps/the-core` và dán prompt này:
 
@@ -37,7 +38,7 @@ Mở AI CLI ngay trong `~/apps/the-core` và dán prompt này:
 Hãy cấu hình repo the-core cho tài khoản của mình:
 1. Kiểm tra node -v (>= 24).
 2. Chạy `agy models` (và kiểm tra xem có cài `claude` / `codex` không).
-3. Copy `config/routing.preset.agy-claude.example.json` sang `config/routing.local.json` và chỉ sửa nếu tài khoản mình liệt kê tên model khác. Chỉ đổi `claude-opus` / `claude-sonnet` sang `"disabled": false` nếu mình dùng Claude CLI.
+3. Nếu chưa có `config/routing.local.json` thì copy `config/routing.preset.agy-claude.example.json` sang đó (không ghi đè file đã có). Chỉ sửa nếu tài khoản mình liệt kê tên model khác. Chỉ đổi `claude-opus` / `claude-sonnet` sang `"disabled": false` nếu mình dùng Claude CLI.
 4. Chạy `node bin/the-core.ts memory rebuild --json`, `node bin/the-core.ts selfcheck --strict --json`, và `npm test`.
 5. Không đọc, in hay sửa file `.env` thật/secret và không chạy `sudo`.
 ```
@@ -47,7 +48,7 @@ Hãy cấu hình repo the-core cho tài khoản của mình:
 
 ```bash
 cd ~/apps/the-core
-cp config/routing.preset.agy-claude.example.json config/routing.local.json
+test -f config/routing.local.json || cp config/routing.preset.agy-claude.example.json config/routing.local.json
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts selfcheck --strict --json
 npm test
@@ -58,6 +59,8 @@ npm test
 ---
 
 ## Bước 3 — Thử 4 lệnh cơ bản
+
+Chạy trong `~/apps/the-core`. Lệnh 2 và 4 ghi vào sổ tay ở `data/memory/`.
 
 ```bash
 # 1. Chọn bậc model phù hợp cho tác vụ (tốn 0 token)
@@ -77,7 +80,7 @@ node bin/the-core.ts learning lock port-conflict-fix --json
 
 ## Bước 4 — Ghép cặp với `the Assistant` (Tùy chọn)
 
-Muốn điều khiển từ xa qua Discord kèm thẻ duyệt an toàn? Xem `the-assistant/docs/SETUP.vi.md` — script `deploy/install-linux.sh` sẽ tự sync bản runtime của `the-core` từ `~/apps/the-core` sang `/opt/the-core` mà không đụng repo gốc của bạn.
+Muốn điều khiển từ xa qua Discord kèm thẻ duyệt an toàn? Xem [hướng dẫn cài the Assistant](https://github.com/Lier6/The-Assistant/blob/main/docs/SETUP.vi.md) — script `deploy/install-linux.sh` sẽ tự sync bản runtime của `the-core` từ `~/apps/the-core` sang `/opt/the-core` mà không đụng repo gốc của bạn.
 
 ---
 

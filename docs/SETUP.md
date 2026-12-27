@@ -19,6 +19,7 @@ Use **the Core** on its own inside any terminal or code editor — no Discord bo
 ```bash
 mkdir -p ~/apps && cd ~/apps
 git clone https://github.com/Lier6/The-Core.git the-core
+cd the-core
 ```
 
 > Keep the repo in a normal user-owned folder like `~/apps` (not `/opt`) so you and your AI CLI never hit `Permission denied` or root-ownership loops.
@@ -29,7 +30,7 @@ git clone https://github.com/Lier6/The-Core.git the-core
 
 ![Ready-made routing preset and automatic model version matching](./images/model-mapping.svg)
 
-`the-core` stays a pure offline JSON router (it does not call `agy models` itself). Copy the curated preset `config/routing.preset.agy-claude.example.json` straight to `config/routing.local.json` (`neon-coding`, `orchestrator-neon`, `carbon-deep`, `orchestrator-carbon`, `light-ops`, `fast-triage`, plus opt-in `claude-opus`/`claude-sonnet`). When paired with **the Assistant**, new model versions from `agy models` auto-match across releases without manual edits.
+Start from the curated preset `config/routing.preset.agy-claude.example.json`. Its `claude-opus` / `claude-sonnet` groups stay off unless you use Claude CLI.
 
 Open your AI CLI inside `~/apps/the-core` and paste:
 
@@ -37,7 +38,7 @@ Open your AI CLI inside `~/apps/the-core` and paste:
 Configure this the-core repo for my account:
 1. Verify node -v (>= 24).
 2. Run `agy models` (and check if `claude` / `codex` are installed).
-3. Copy `config/routing.preset.agy-claude.example.json` to `config/routing.local.json` and adjust only if my account lists different model names. Only set `claude-opus` / `claude-sonnet` to `"disabled": false` if I use Claude CLI.
+3. If `config/routing.local.json` does not exist, copy `config/routing.preset.agy-claude.example.json` to it (never overwrite an existing one). Adjust only if my account lists different model names. Only set `claude-opus` / `claude-sonnet` to `"disabled": false` if I use Claude CLI.
 4. Run `node bin/the-core.ts memory rebuild --json`, `node bin/the-core.ts selfcheck --strict --json`, and `npm test`.
 5. Never read, print, or modify real `.env` files or secrets, and do not run `sudo`.
 ```
@@ -47,7 +48,7 @@ Configure this the-core repo for my account:
 
 ```bash
 cd ~/apps/the-core
-cp config/routing.preset.agy-claude.example.json config/routing.local.json
+test -f config/routing.local.json || cp config/routing.preset.agy-claude.example.json config/routing.local.json
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts selfcheck --strict --json
 npm test
@@ -58,6 +59,8 @@ npm test
 ---
 
 ## Step 3 — Try 4 Everyday Commands
+
+Run them inside `~/apps/the-core`. Commands 2 and 4 write to your notebook in `data/memory/`.
 
 ```bash
 # 1. Pick the right model tier for a task (0 AI tokens used)
@@ -77,7 +80,7 @@ node bin/the-core.ts learning lock port-conflict-fix --json
 
 ## Step 4 — Pair With `the Assistant` (Optional)
 
-Want Discord remote control + approval cards? Follow `the-assistant/docs/SETUP.md` — its one-shot `deploy/install-linux.sh` automatically syncs `the-core` from `~/apps/the-core` into `/opt/the-core` without touching your git repo.
+Want Discord remote control + approval cards? Follow [the Assistant setup guide](https://github.com/Lier6/The-Assistant/blob/main/docs/SETUP.md) — its one-shot `deploy/install-linux.sh` automatically syncs `the-core` from `~/apps/the-core` into `/opt/the-core` without touching your git repo.
 
 ---
 

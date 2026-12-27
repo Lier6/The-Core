@@ -20,12 +20,12 @@ You need Node.js 24+ and Git. Clone into your own folder such as `~/apps` (never
 mkdir -p ~/apps && cd ~/apps
 git clone https://github.com/Lier6/The-Core.git the-core
 cd the-core
-cp -n config/routing.preset.agy-claude.example.json config/routing.local.json
+test -f config/routing.local.json || cp config/routing.preset.agy-claude.example.json config/routing.local.json
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts route auto --prompt "fix a typo in the README" --dry-run --json
 ```
 
-`cp -n` never overwrites an existing `routing.local.json`. The preset's optional `claude-*` groups stay off until you enable them ([details](#curated-routing-preset-configroutingpresetagy-claudeexamplejson)). `route auto --dry-run` writes nothing.
+The `test -f` guard never overwrites an existing `routing.local.json`. The preset's optional `claude-*` groups stay off until you enable them ([details](#curated-routing-preset-configroutingpresetagy-claudeexamplejson)). `route auto --dry-run` writes nothing.
 
 Prefer to let your AI CLI (`agy`, `claude`, or `codex`) do it? Paste the one prompt from [`docs/SETUP.md`](./docs/SETUP.md) ([Tiếng Việt](./docs/SETUP.vi.md)).
 
