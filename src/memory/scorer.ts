@@ -126,6 +126,7 @@ export function computeEffectiveMemoryScore(
     updatedAt: string;
     reinforceCount?: number;
     verified?: boolean;
+    locked?: boolean;
   },
   opts?: {
     nowMs?: number;
@@ -133,12 +134,15 @@ export function computeEffectiveMemoryScore(
     floor?: number;
   },
 ): EffectiveMemoryScoreResult {
-  const decayMultiplier = computeTemporalDecayMultiplier(
-    input.updatedAt,
-    opts?.nowMs ?? Date.now(),
-    opts?.halfLifeDays ?? DEFAULT_DECAY_HALF_LIFE_DAYS,
-    opts?.floor ?? DEFAULT_DECAY_FLOOR,
-  );
+  const decayMultiplier =
+    input.locked === true
+      ? 1
+      : computeTemporalDecayMultiplier(
+          input.updatedAt,
+          opts?.nowMs ?? Date.now(),
+          opts?.halfLifeDays ?? DEFAULT_DECAY_HALF_LIFE_DAYS,
+          opts?.floor ?? DEFAULT_DECAY_FLOOR,
+        );
   const count =
     typeof input.reinforceCount === 'number' && Number.isFinite(input.reinforceCount) && input.reinforceCount > 0
       ? Math.floor(input.reinforceCount)

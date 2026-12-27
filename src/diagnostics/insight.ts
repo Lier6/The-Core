@@ -81,6 +81,8 @@ export interface InsightReport {
     archivedCount: number;
     supersededCount: number;
     promotedCount: number;
+    lockedCount: number;
+    shadowedLockedIds: string[];
     verifiedCount: number;
     unverifiedCount: number;
     duplicateGroupCount: number;
@@ -353,6 +355,15 @@ export function buildInsight(opts: InsightOptions): InsightReport {
       recommendation: 'Review and consolidate duplicate Markdown entries manually.',
     });
   }
+  if (drift.shadowedLockedIds.length > 0) {
+    insights.push({
+      code: 'INSIGHT-MEMORY-SHADOWED-LOCKED',
+      severity: 'WARN',
+      category: 'memory',
+      message: `Found ${drift.shadowedLockedIds.length} unlocked Markdown file(s) shadowed by locked lessons: ${drift.shadowedLockedIds.join(', ')}.`,
+      recommendation: 'Remove the stale unlocked Markdown copy in data/memory/ so only the locked lesson remains.',
+    });
+  }
 
   // Skills read-only analysis
   const skillRoots = opts.skillRoots
@@ -522,6 +533,8 @@ export function buildInsight(opts: InsightOptions): InsightReport {
       archivedCount: drift.archivedCount,
       supersededCount: drift.supersededCount,
       promotedCount: drift.promotedCount,
+      lockedCount: drift.lockedCount,
+      shadowedLockedIds: drift.shadowedLockedIds,
       verifiedCount: drift.verifiedCount,
       unverifiedCount: drift.unverifiedCount,
       duplicateGroupCount: drift.duplicateGroups.length,

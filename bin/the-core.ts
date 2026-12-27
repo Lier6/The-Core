@@ -104,13 +104,15 @@ function printHelp(): void {
 Usage:
   node bin/the-core.ts config validate [--config <path>] [--json]
   node bin/the-core.ts route <fast|low|medium|high> [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--provider <p>] [--model <m>] [--profile <id>] [--dry-run] [--json]
-  node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--provider <p>] [--model <m>] [--profile <id>] [--dry-run] [--json]
+  node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--provider <p>] [--model <m>] [--profile <id>] [--dry-run] [--json]
   node bin/the-core.ts route decompose (--prompt <text> | --stdin) [--json]
   node bin/the-core.ts memory add --title <title> --content <text> [--tags a,b] [--verified] [--root <dir>] [--json]
   node bin/the-core.ts memory search <query> [--root <dir>] [--limit <n>] [--include-archived|--include-history] [--compact] [--max-chars <n>] [--json]
   node bin/the-core.ts memory rebuild [--root <dir>] [--json]
   node bin/the-core.ts learning record --title <title> --content <text> [--tags a,b] [--verified] [--id <id>] [--source <src>] [--root <dir>] [--json]
   node bin/the-core.ts learning lock <id> [--id <id>] [--root <dir>] [--json]
+  node bin/the-core.ts learning locked [--root <dir>] [--limit <n>] [--json]
+  node bin/the-core.ts learning unlock <id> --confirm-unlock <id> --reason <text> [--id <id>] [--root <dir>] [--json]
   node bin/the-core.ts learning archive <id> [--id <id>] [--root <dir>] [--json]
   node bin/the-core.ts learning supersede <id> [--id <id>] [--by <replacement-id>|--superseded-by <replacement-id>] [--root <dir>] [--json]
   node bin/the-core.ts learning promote <id> --skill <slug> [--id <id>] [--root <dir>] [--json]
@@ -394,7 +396,7 @@ function cmdRoute(args: string[]): number {
   const isDecompose = tierRaw === 'decompose';
   if (!tierRaw || (!isAuto && !isDecompose && !(TIER_NAMES as readonly string[]).includes(tierRaw))) {
     throw new CliUsageError(
-      `Usage: node bin/the-core.ts route <${TIER_NAMES.join('|')}|auto|decompose> [--prompt <text> | --stdin] [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--provider <p>] [--model <m>] [--profile <id>] [--dry-run] [--json]`,
+      `Usage: node bin/the-core.ts route <${TIER_NAMES.join('|')}|auto|decompose> [--prompt <text> | --stdin] [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--provider <p>] [--model <m>] [--profile <id>] [--dry-run] [--json]`,
     );
   }
   const rest = args.slice(1);
@@ -415,8 +417,9 @@ function cmdRoute(args: string[]): number {
     if (!rawPrompt.trim()) {
       throw new CliUsageError('route decompose prompt must be non-empty.');
     }
-    const classification = classifyPromptForTier(rawPrompt);
-    const decomposition = planLoadDecomposition(rawPrompt, classification);
+    const normalizedPrompt = rawPrompt.normalize('NFC');
+    const classification = classifyPromptForTier(normalizedPrompt);
+    const decomposition = planLoadDecomposition(normalizedPrompt, classification);
     if (asJson) {
       console.log(
         JSON.stringify(
@@ -450,15 +453,32 @@ function cmdRoute(args: string[]): number {
     }
     if (promptFlag === undefined && !useStdin) {
       throw new CliUsageError(
-        'Usage: node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--provider <p>] [--model <m>] [--profile <id>] [--json]',
+        'Usage: node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--provider <p>] [--model <m>] [--profile <id>] [--json]',
       );
     }
     const rawPrompt = useStdin ? fs.readFileSync(0, 'utf8') : promptFlag!;
     if (!rawPrompt.trim()) {
       throw new CliUsageError('route auto prompt must be non-empty.');
     }
-    classification = classifyPromptForTier(rawPrompt);
-    decomposition = planLoadDecomposition(rawPrompt, classification);
+    const parseTierFlag = (flag: string): TierName | undefined => {
+      const raw = getFlagValue(rest, flag);
+      if (raw === undefined) return undefined;
+      const normalized = raw.trim().toLowerCase();
+      if (!(TIER_NAMES as readonly string[]).includes(normalized)) {
+        throw new CliUsageError(
+          `Invalid ${flag} "${raw}". Expected one of: ${TIER_NAMES.join(', ')}.`,
+        );
+      }
+      return normalized as TierName;
+    };
+    const minTier = parseTierFlag('--min-tier');
+    const escalateAmbiguousTo = parseTierFlag('--escalate-ambiguous');
+    const normalizedPrompt = rawPrompt.normalize('NFC');
+    classification = classifyPromptForTier(normalizedPrompt, {
+      ...(minTier ? { minTier } : {}),
+      ...(escalateAmbiguousTo ? { escalateAmbiguousTo } : {}),
+    });
+    decomposition = planLoadDecomposition(normalizedPrompt, classification);
     tier = classification.recommendedTier;
   } else {
     tier = tierRaw as TierName;
@@ -603,7 +623,7 @@ function cmdRoute(args: string[]): number {
     } else {
       if (isAuto && classification) {
         console.log(
-          `auto=true recommendedTier=${classification.recommendedTier} loadLevel=${classification.loadLevel} role=${classification.workloadRole} score=${classification.score} confidence=${classification.confidence} taskKind=${classification.taskKind} category=${classification.category}${decomposition ? ` strategy=${decomposition.strategy}` : ''}`,
+          `auto=true recommendedTier=${classification.recommendedTier} loadLevel=${classification.loadLevel} role=${classification.workloadRole} score=${classification.score} confidence=${classification.confidence}${classification.ambiguous ? ' ambiguous=true' : ''} taskKind=${classification.taskKind} category=${classification.category}${decomposition ? ` strategy=${decomposition.strategy}` : ''}`,
         );
       }
       const excludedSuffix =
@@ -750,7 +770,7 @@ function cmdMemory(args: string[]): number {
           `strategy=${result.strategy} hits=${result.hits.length}`,
           ...result.hits.map(
             (hit) =>
-              `- [${hit.entry.importance}] [${hit.entry.status ?? 'active'}] ${hit.entry.id}: ${hit.entry.title} (${hit.filePath})`,
+              `- [${hit.entry.importance}] [${hit.entry.status ?? 'active'}]${hit.entry.locked ? ' [LOCKED]' : ''} ${hit.entry.id}: ${hit.entry.title} (${hit.filePath})`,
           ),
         ];
         const safeText = redactDiagnosticText(lines.join('\n'));
@@ -1173,14 +1193,119 @@ function cmdLearning(args: string[]): number {
   }
 
   if (sub === 'lock') {
-    const id = getFlagValue(rest, '--id') ?? (rest[0]?.startsWith('--') ? undefined : rest[0]);
+    const flagId = getFlagValue(rest, '--id');
+    const positionalArgs: string[] = [];
+    for (let i = 0; i < rest.length; i++) {
+      const arg = rest[i];
+      if (arg === '--id' || arg === '--root') {
+        i++;
+        continue;
+      }
+      if (arg.startsWith('--id=') || arg.startsWith('--root=') || arg === '--json') {
+        continue;
+      }
+      if (!arg.startsWith('--')) {
+        positionalArgs.push(arg);
+      }
+    }
+    const id = flagId ?? positionalArgs[0];
     if (!id) {
-      throw new CliUsageError('Usage: node bin/the-core.ts learning lock <id> [--root <dir>] [--json]');
+      throw new CliUsageError(
+        'Usage: node bin/the-core.ts learning lock <id> [--id <id>] [--root <dir>] [--json]',
+      );
     }
     const store = new MemoryStore({ rootDir });
     try {
       const res = redactDiagnosticUnknown(store.lock(id)) as ReturnType<MemoryStore['lock']>;
       console.log(asJson ? JSON.stringify(res, null, 2) : `LOCKED id=${res.id} file=${res.filePath}`);
+      return 0;
+    } finally {
+      store.close();
+    }
+  }
+
+  if (sub === 'locked') {
+    const limit = parsePositiveIntFlag(rest, '--limit') ?? 200;
+    const store = new MemoryStore({ rootDir });
+    try {
+      const entries = redactDiagnosticUnknown(store.listLocked(limit)) as ReturnType<
+        MemoryStore['listLocked']
+      >;
+      if (asJson) {
+        console.log(
+          JSON.stringify(
+            {
+              ok: true,
+              count: entries.length,
+              entries,
+            },
+            null,
+            2,
+          ),
+        );
+      } else {
+        console.log(`locked=${entries.length}`);
+        for (const e of entries) {
+          console.log(`- [${e.importance}] ${e.id}: ${e.title}`);
+        }
+      }
+      return 0;
+    } finally {
+      store.close();
+    }
+  }
+
+  if (sub === 'unlock') {
+    const allowUnlock = process.env.THE_CORE_ALLOW_UNLOCK === '1';
+    if (!allowUnlock) {
+      throw new SafetyError(
+        'Unlocking locked lessons is disabled by default. Set THE_CORE_ALLOW_UNLOCK=1 and pass --confirm-unlock <id> --reason "<why>" to unlock.',
+      );
+    }
+    const flagId = getFlagValue(rest, '--id');
+    const confirmId = getFlagValue(rest, '--confirm-unlock');
+    const reason = getFlagValue(rest, '--reason');
+    const positionalArgs: string[] = [];
+    for (let i = 0; i < rest.length; i++) {
+      const arg = rest[i];
+      if (
+        arg === '--id' ||
+        arg === '--root' ||
+        arg === '--confirm-unlock' ||
+        arg === '--reason'
+      ) {
+        i++;
+        continue;
+      }
+      if (
+        arg.startsWith('--id=') ||
+        arg.startsWith('--root=') ||
+        arg.startsWith('--confirm-unlock=') ||
+        arg.startsWith('--reason=') ||
+        arg === '--json'
+      ) {
+        continue;
+      }
+      if (!arg.startsWith('--')) {
+        positionalArgs.push(arg);
+      }
+    }
+    const id = flagId ?? positionalArgs[0];
+    if (!id || !confirmId || !reason) {
+      throw new CliUsageError(
+        'Usage: node bin/the-core.ts learning unlock <id> --confirm-unlock <id> --reason <text> [--id <id>] [--root <dir>] [--json]',
+      );
+    }
+    const store = new MemoryStore({ rootDir });
+    try {
+      const res = redactDiagnosticUnknown(
+        store.unlock(id, { confirmId, reason, allowUnlock: true }),
+      ) as ReturnType<MemoryStore['unlock']>;
+      console.log(
+        asJson
+          ? JSON.stringify(res, null, 2)
+          : `UNLOCKED id=${res.id} reason="${res.reason}" file=${res.filePath}`,
+      );
       return 0;
     } finally {
       store.close();
@@ -1332,7 +1457,7 @@ function cmdLearning(args: string[]): number {
   }
 
   throw new CliUsageError(
-    'Usage: node bin/the-core.ts learning <record|lock|archive|supersede|sync> [options]',
+    'Usage: node bin/the-core.ts learning <record|lock|locked|unlock|reinforce|archive|supersede|promote|sync> [options]',
   );
 }
 

@@ -45,8 +45,8 @@ Cấu hình ưu tiên capability trong `config/routing.local.json` (`routing.cap
 - **Thiết lập ban đầu cho điều phối từ xa:** Dùng lẻ **the Core** rất nhanh, nhưng bật **the Assistant** từ xa đòi hỏi bot/guild Discord, allowlist user ID, harden systemd/env (và cấu hình thêm agent/token nếu bật Fleet).
 - **Tối ưu cho 1 người / nhóm nhỏ:** Dùng Markdown + SQLite cục bộ, không hướng tới dịch vụ cloud đa người thuê hay pipeline no-code.
 - **Bộ nhớ vẫn cần kỷ luật bảo trì:** Dù `scope` theo project, Dual-Memory và temporal decay đã giảm đáng kể nhiễu xuyên dự án, vẫn cần định kỳ `archive` / `supersede` / `promote` bài học và giữ `MEMORY.md` gọn nhẹ.
-- **Định tuyến heuristic:** bậc tải và `workloadRole` suy ra từ regex EN/VI. Prompt được chuẩn hóa Unicode NFC (tiếng Việt từ macOS/iOS cho kết quả như nhau), và yêu cầu gỡ lỗi (crash, treo, tìm nguyên nhân) hay sửa code nhỏ (đổi tên, viết hàm) không còn bị giữ ở `fast`. Cách diễn đạt lạ vẫn có thể bị phân loại sai, và `confidence` cao không bảo đảm đúng; khi quan trọng hãy chỉ định tier hoặc capability.
-- **Khoá bài học:** `learning lock <id>` chuyển bài học sang `data/memory/locked/`; sau đó CLI từ chối ghi đè, archive hay supersede, và không có lệnh mở khoá.
+- **Định tuyến heuristic:** bậc tải và `workloadRole` suy ra từ regex EN/VI (đã chuẩn hóa Unicode NFC, mở rộng nhận diện stack trace/mã lỗi và sửa code nhỏ). Khi thiếu tín hiệu hoặc gần ngưỡng, kết quả trả `ambiguous: true` với `confidence` hạ thấp; prompt dài không khớp tín hiệu được nâng lên `low`, và `route auto` hỗ trợ `--min-tier` / `--escalate-ambiguous`.
+- **Khoá bài học:** `learning lock <id>` chuyển bài học sang `data/memory/locked/` (đánh dấu `locked: true`, miễn temporal decay, và cảnh báo file trùng bị che bởi bản khoá trong `selfcheck`/`insight`). Liệt kê bằng `learning locked`; mặc định từ chối mọi thao tác sửa/archive/supersede/promote. Mở khoá chỉ khi bật rõ `THE_CORE_ALLOW_UNLOCK=1` kèm `--confirm-unlock <id>` và `--reason`.
 
 ## Ranh giới 3 lớp
 
@@ -86,12 +86,15 @@ Không dựng daemon nền, chat bot, cron hay HTTP proxy/gateway bên trong `sr
 ```bash
 node bin/the-core.ts config validate --json
 node bin/the-core.ts route high [--breaker-db <path>] [--capabilities a,b] [--capability-mode tier_first|capability_first] [--exclude-models m1,m2] [--dry-run] --json
-node bin/the-core.ts route auto --prompt "..." [--capabilities a,b] [--capability-mode tier_first|capability_first] [--exclude-models m1,m2] [--dry-run] --json
+node bin/the-core.ts route auto --prompt "..." [--capabilities a,b] [--capability-mode tier_first|capability_first] [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--exclude-models m1,m2] [--dry-run] --json
 node bin/the-core.ts route decompose --prompt "..." --json
 node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
 node bin/the-core.ts memory search "stream-json" [--include-archived|--include-history] [--compact] [--max-chars <n>] --json
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
+node bin/the-core.ts learning lock <id> [--root <dir>] --json
+node bin/the-core.ts learning locked [--root <dir>] [--limit <n>] --json
+node bin/the-core.ts learning unlock <id> --confirm-unlock <id> --reason <text> [--root <dir>] --json
 node bin/the-core.ts learning archive <id> [--root <dir>] --json
 node bin/the-core.ts learning supersede <id> [--by <replacement-id>] [--root <dir>] --json
 node bin/the-core.ts learning promote <id> --skill <slug> [--root <dir>] --json
