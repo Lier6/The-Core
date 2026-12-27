@@ -99,7 +99,8 @@
       "disabled": true,
       "profiles": {
         "medium": { "model": "claude-heavy-medium", "loadTier": "heavy", "reasoning": "medium" },
-        "low": { "model": "claude-light-low", "loadTier": "light", "reasoning": "low" }
+        "low": { "model": "claude-heavy-medium", "loadTier": "heavy", "reasoning": "medium" },
+        "fast": { "model": "claude-light-low", "loadTier": "fast", "reasoning": "low" }
       }
     },
     "codex": {
@@ -130,12 +131,12 @@
       "description": "Multi-file feature implementation via native orchestrator (orchestrator-coder), interactive coding fallback (agentic-coder), tests, and diagnostics."
     },
     "low": {
-      "groups": ["light-ops", "fast-triage"],
+      "groups": ["light-ops", "claude-sonnet", "fast-triage"],
       "fallbackTiers": ["fast"],
       "description": "Targeted edits, ops health checks, config tweaks, and routine diagnostics."
     },
     "fast": {
-      "groups": ["fast-triage", "light-ops"],
+      "groups": ["fast-triage", "light-ops", "claude-sonnet"],
       "fallbackTiers": ["low"],
       "description": "Triage, log compression, classification, and quick lookups."
     }
