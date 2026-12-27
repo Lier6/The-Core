@@ -701,6 +701,27 @@ export class MemoryStore {
         }
       }
     }
+    if (this.hasLockedColumn) {
+      try {
+        const rows = this.db
+          .prepare('SELECT id, file_path FROM memory_entries WHERE locked = 0')
+          .all() as unknown as Array<{ id: string; file_path: string }>;
+        const toLock = rows.filter(
+          (r) => typeof r.file_path === 'string' && isPathInLockedMemoryDir(this.markdownDir, r.file_path),
+        );
+        if (toLock.length > 0) {
+          const stmt = this.db.prepare('UPDATE memory_entries SET locked = 1 WHERE id = ?');
+          for (const row of toLock) {
+            stmt.run(row.id);
+          }
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!/readonly|read-only/i.test(msg)) {
+          throw err;
+        }
+      }
+    }
     if (!colNames.has('scope')) {
       this.db.exec("ALTER TABLE memory_entries ADD COLUMN scope TEXT NOT NULL DEFAULT 'global';");
     }

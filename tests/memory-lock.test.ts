@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { runSelfcheck } from '../src/diagnostics/index.ts';
+import { buildInsight, runSelfcheck } from '../src/diagnostics/index.ts';
 import {
   computeEffectiveMemoryScore,
   inspectMemoryDriftReadOnly,
@@ -166,6 +166,15 @@ describe('Locked lessons', () => {
         skillRoots: [skillsDir],
       });
       assert.ok(report.checks.some((c) => c.code === 'CORE-2005' && c.severity === 'WARN'));
+      const insight = buildInsight({
+        rootDir: root,
+        configPath: EXAMPLE_CONFIG,
+        skillRoots: [skillsDir],
+      });
+      assert.deepEqual(insight.memory.shadowedLockedIds, ['manual-move']);
+      assert.ok(
+        insight.insights.some((i) => i.code === 'INSIGHT-MEMORY-SHADOWED-LOCKED' && i.severity === 'WARN'),
+      );
     } finally {
       store.close();
       fs.rmSync(root, { recursive: true, force: true });
@@ -284,6 +293,36 @@ describe('Locked lessons', () => {
         s3.close();
       }
     } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('backfills locked=1 when opening a legacy or pre-backfill SQLite index with locked file_path rows', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'the-core-lock-migrate-'));
+    let reopened: MemoryStore | undefined;
+    try {
+      const store = new MemoryStore({ rootDir: root });
+      const saved = store.save({
+        id: 'legacy-locked',
+        title: 'Legacy locked lesson',
+        content: 'Root cause: missing locked column backfill.\nFix: backfill locked=1 from file_path on open.',
+        tags: ['ops', 'sqlite'],
+        verified: true,
+      });
+      assert.ok(saved.saved);
+      store.lock('legacy-locked');
+      store.getDatabase().exec("UPDATE memory_entries SET locked = 0 WHERE id = 'legacy-locked'");
+      store.close();
+
+      reopened = new MemoryStore({ rootDir: root });
+      assert.deepEqual(
+        reopened.listLocked().map((e) => e.id),
+        ['legacy-locked'],
+      );
+      assert.equal(reopened.getById('legacy-locked')?.locked, true);
+      assert.equal(inspectMemoryDriftReadOnly({ rootDir: root }).inSync, true);
+    } finally {
+      reopened?.close();
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
