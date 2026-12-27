@@ -92,6 +92,7 @@ node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verif
 node bin/the-core.ts memory search "stream-json" [--include-archived|--include-history] [--compact] [--max-chars <n>] --json
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
+node bin/the-core.ts learning lock <id> [--root <dir>] --json
 node bin/the-core.ts learning archive <id> [--root <dir>] --json
 node bin/the-core.ts learning supersede <id> [--by <replacement-id>] [--root <dir>] --json
 node bin/the-core.ts learning promote <id> --skill <slug> [--root <dir>] --json
