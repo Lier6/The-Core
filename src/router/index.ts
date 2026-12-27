@@ -6,6 +6,7 @@ export {
   type AutoRouteDimensionKey,
   type AutoRouteLoadLevel,
   type AutoRouteTaskKind,
+  type ClassifyPromptOptions,
   type WorkloadRole,
 } from './auto-classifier.ts';
 export {

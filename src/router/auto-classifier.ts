@@ -53,6 +53,11 @@ export const WORKLOAD_ROLE_CAPABILITIES: Readonly<Record<WorkloadRole, readonly 
   fast_triage: ['fast'],
 };
 
+export interface ClassifyPromptOptions {
+  minTier?: TierName;
+  escalateAmbiguousTo?: TierName;
+}
+
 export interface AutoRouteClassification {
   recommendedTier: TierName;
   loadLevel: AutoRouteLoadLevel;
@@ -60,6 +65,7 @@ export interface AutoRouteClassification {
   workloadRole: WorkloadRole;
   preferredCapabilities: string[];
   confidence: number;
+  ambiguous: boolean;
   score: number;
   taskKind: AutoRouteTaskKind;
   dimensions: Record<AutoRouteDimensionKey, number>;
@@ -315,13 +321,19 @@ const DEEP_AUDIT_SECURITY_PATTERNS: readonly RegExp[] = [
   /thẩm\s+định/iu,
 ];
 
+const TIER_ORDER: readonly TierName[] = ['fast', 'low', 'medium', 'high'];
+
+function maxTier(a: TierName, b: TierName): TierName {
+  return TIER_ORDER.indexOf(a) >= TIER_ORDER.indexOf(b) ? a : b;
+}
+
 /** Debug symptoms that need investigation, even when no file or tech term is named. */
 const DEBUG_SYMPTOM_RE =
-  /\b(?:crashes|crashed|crashing)\b|\bfind out why\b|\bstack ?trace\b|bị\s+(?:crash|treo|lỗi|sập|văng)|\bbi\s+(?:crash|treo|loi|sap|vang)\b|tìm nguyên nhân|\btim nguyen nhan\b|báo lỗi|\bbao loi\b/iu;
+  /\b(?:crashes|crashed|crashing|hangs?|frozen|freezing)\b|\bfind out why\b|\bstack ?trace\b|\b(?:TypeError|ReferenceError|SyntaxError|RangeError|URIError|EvalError|UnhandledPromiseRejection|AssertionError|Traceback|Segmentation fault|SIGSYS|SIGSEGV|OOM|ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|EADDRINUSE)\b|\bexit code\s+[1-9]\d*\b|\bHTTP\s*5\d\d\b|\b(?:doesn'?t|does not|not)\s+work(?:ing)?\b|\bthrows?\s+(?:an?\s+)?error\b|không\s+chạy(?:\s+được)?|\bkhong\s+chay(?:\s+duoc)?\b|chạy\s+không\s+ra|\bchay\s+khong\s+ra\b|không\s+hoạt\s+động|\bkhong\s+hoat\s+dong\b|không\s+phản\s+hồi|\bkhong\s+phan\s+hoi\b|bị\s+(?:crash|treo|lỗi|sập|văng|đơ|kẹt|lệch)|\bbi\s+(?:crash|treo|loi|sap|vang|do|ket|lech)\b|tìm nguyên nhân|\btim nguyen nhan\b|báo lỗi|\bbao loi\b|sửa\s+lỗi|\bsua\s+loi\b/iu;
 
 /** Small code requests (rename, write a function) that should not stay on fast. */
 const SMALL_CODE_REQUEST_RE =
-  /\brename\b|đổi tên (?:biến|hàm|file|class)|\bdoi ten (?:bien|ham|file|class)\b|\bwrite\s+(?:a\s+|an\s+)?(?:\w+\s+)?(?:function|script|class)\b|viết (?:hàm|script)|\bviet (?:ham|script)\b/iu;
+  /\brename\b|đổi tên (?:biến|hàm|file|class)|\bdoi ten (?:bien|ham|file|class)\b|\bwrite\s+(?:a\s+|an\s+)?(?:\w+\s+)?(?:function|script|class)\b|viết (?:hàm|script)|\bviet (?:ham|script)\b|viết\s+(?:(?:giúp|giùm|cho\s+(?:mình|tôi))\s+)?(?:đoạn\s+)?(?:hàm|script|code|regex|query|sql|test|class)|\bviet\s+(?:(?:giup|gium)\s+)?(?:doan\s+)?(?:ham|script|code|regex|query|sql|test|class)\b|(?:tách|gộp|chuyển)\s+(?:hàm|file|tệp|module|class|đoạn\s+code)|\b(?:tach|gop|chuyen)\s+(?:ham|file|module|class)\b|\b(?:extract|convert|inline|split)\s+(?:(?:this|the|a|an)\s+)?(?:function|method|helper|file|script|class|module|component)\b|\b(?:fix|clean\s+up|simplify|refactor|optimi[sz]e)\s+(?:this|the|that|my)\s+\w+|tối\s+ưu|\btoi\s+uu\b|ưu\s+h(?:óa|oá)|\buu\s+hoa\b|chỉnh\s+lại|\bchinh\s+lai\b|sửa\s+(?:lại|giúp|giùm|chỗ)|\bsua\s+(?:lai|giup|gium|cho)\b/iu;
 
 const SYSTEM_MUTATION_RE =
   /\b(?:implement|refactor|optimize|add|update|fix|upgrade|create|build|migrate|patch)\b|triển khai|\btrien khai\b|tái cấu trúc|\btai cau truc\b|tối ưu|\btoi uu\b|ưu h(?:óa|oá)|\buu hoa\b|cập nhật|\bcap nhat\b|nâng cấp|\bnang cap\b|sửa lỗi|\bsua loi\b/iu;
@@ -461,6 +473,9 @@ const SIMPLE_PATTERNS: readonly RegExp[] = [
   /là gì|\bla gi\b/i,
   /\bcheck git\b/i,
   /\bping\b/i,
+  /dịch\s+(?:câu|đoạn|từ|chữ|này)|(?<![\p{L}\p{N}_])dịch\s+[^.\n]{0,60}sang\s+tiếng|\btranslate\b/iu,
+  /nghĩa\s+là\s+gì|\bnghia\s+la\s+gi\b/iu,
+  /giải\s+thích\s+ngắn|\bgiai\s+thich\s+ngan\b/iu,
 ];
 
 const TYPO_ONLY_RE = /\bfix typo\b|sửa lỗi chính tả|\bsua loi chinh ta\b/i;
@@ -523,15 +538,84 @@ function tierToLoadLevel(tier: TierName): AutoRouteLoadLevel {
   return 'NHE';
 }
 
-function computeConfidence(
-  score: number,
-  tier: TierName,
-  floorBumped: boolean,
-  simpleCapped: boolean,
-): number {
-  if (floorBumped || simpleCapped) {
-    return 0.9;
+const STRONG_FLOOR_RULES = new Set([
+  'rule:export_only',
+  'floor:design_3d',
+  'floor:cross_repo_arch',
+]);
+
+const MEDIUM_FLOOR_RULES = new Set([
+  'floor:code_implementation',
+  'floor:detailed_plan',
+]);
+
+function computeConfidenceAndAmbiguity(params: {
+  score: number;
+  tier: TierName;
+  floorRule?: string;
+  simpleCapped: boolean;
+  evidenceDimCount: number;
+  reasoningHitCount: number;
+  simpleHitCount: number;
+  isTypoOnly: boolean;
+  normalizedLength: number;
+}): { confidence: number; ambiguous: boolean; extraSignal?: string } {
+  const {
+    score,
+    tier,
+    floorRule,
+    simpleCapped,
+    evidenceDimCount,
+    reasoningHitCount,
+    simpleHitCount,
+    isTypoOnly,
+    normalizedLength,
+  } = params;
+
+  if (floorRule === 'floor:long_unclassified') {
+    return { confidence: 0.45, ambiguous: true };
   }
+
+  if (floorRule !== undefined) {
+    if (
+      STRONG_FLOOR_RULES.has(floorRule) ||
+      (floorRule === 'floor:reasoning_markers' && reasoningHitCount >= 2)
+    ) {
+      return {
+        confidence: round(clamp(0.86 + Math.min(evidenceDimCount, 4) * 0.02, 0.86, 0.94), 3),
+        ambiguous: false,
+      };
+    }
+    if (
+      MEDIUM_FLOOR_RULES.has(floorRule) ||
+      (floorRule === 'floor:reasoning_markers' && reasoningHitCount === 1)
+    ) {
+      return {
+        confidence: round(clamp(0.76 + Math.min(evidenceDimCount, 4) * 0.03, 0.76, 0.88), 3),
+        ambiguous: false,
+      };
+    }
+    return {
+      confidence: round(clamp(0.7 + Math.min(evidenceDimCount, 3) * 0.04, 0.7, 0.82), 3),
+      ambiguous: false,
+    };
+  }
+
+  if (simpleCapped || (tier === 'fast' && (simpleHitCount > 0 || isTypoOnly) && evidenceDimCount === 0)) {
+    return {
+      confidence: simpleCapped ? 0.9 : 0.84,
+      ambiguous: false,
+    };
+  }
+
+  if (evidenceDimCount === 0) {
+    return {
+      confidence: normalizedLength <= 60 ? 0.42 : 0.35,
+      ambiguous: true,
+      extraSignal: 'low_signal:no_matches',
+    };
+  }
+
   let minDistance: number;
   if (tier === 'fast') {
     minDistance = TIER_THRESHOLDS.fastMax - score;
@@ -542,8 +626,19 @@ function computeConfidence(
   } else {
     minDistance = score - TIER_THRESHOLDS.mediumMax;
   }
-  const normalized = clamp(minDistance / 0.18, 0, 1);
-  return round(0.55 + normalized * 0.43, 3);
+  const raw = round(0.52 + clamp(minDistance / 0.18, 0, 1) * 0.38, 3);
+  const conf = evidenceDimCount === 1 ? Math.min(raw, 0.76) : raw;
+  if (minDistance < 0.03) {
+    return {
+      confidence: Math.min(conf, 0.58),
+      ambiguous: true,
+      extraSignal: 'low_signal:near_boundary',
+    };
+  }
+  return {
+    confidence: conf,
+    ambiguous: conf < 0.6,
+  };
 }
 
 /**
@@ -551,7 +646,10 @@ function computeConfidence(
  * zero dependencies, EN + accented/unaccented VI).
  * Security invariant: never echoes raw prompt text inside signals or reason.
  */
-export function classifyPromptForTier(prompt: string): AutoRouteClassification {
+export function classifyPromptForTier(
+  prompt: string,
+  opts?: ClassifyPromptOptions,
+): AutoRouteClassification {
   // macOS/iOS can send decomposed (NFD) Vietnamese; every pattern below is NFC.
   const normalized = prompt.normalize('NFC').replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').trim();
   const lower = normalized.toLowerCase();
@@ -682,6 +780,7 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     signals.push(floorRule);
   } else if (
     (recommendedTier === 'fast' || recommendedTier === 'low') &&
+    !isTypoOnly &&
     DEBUG_SYMPTOM_RE.test(lower)
   ) {
     recommendedTier = 'medium';
@@ -704,7 +803,7 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     recommendedTier = 'low';
     floorRule = 'floor:targeted_edit';
     signals.push(floorRule);
-  } else if (recommendedTier === 'fast' && SMALL_CODE_REQUEST_RE.test(lower)) {
+  } else if (recommendedTier === 'fast' && !isTypoOnly && SMALL_CODE_REQUEST_RE.test(lower)) {
     recommendedTier = 'low';
     floorRule = 'floor:small_code_request';
     signals.push(floorRule);
@@ -715,6 +814,24 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
   } else if (recommendedTier === 'fast' && IMAGE_ATTACHMENT_RE.test(lower)) {
     recommendedTier = 'low';
     floorRule = 'floor:image_attachment';
+    signals.push(floorRule);
+  }
+
+  const evidenceDimCount = (Object.keys(dimensions) as AutoRouteDimensionKey[]).filter(
+    (k) => k !== 'simpleIndicators' && k !== 'tokenCount' && dimensions[k] > 0,
+  ).length;
+  const nonEmptyLines = normalized.split('\n').filter((l) => l.trim().length > 0).length;
+
+  if (
+    recommendedTier === 'fast' &&
+    floorRule === undefined &&
+    evidenceDimCount === 0 &&
+    simpleHitCount === 0 &&
+    !isTypoOnly &&
+    (normalized.length >= 140 || nonEmptyLines >= 3)
+  ) {
+    recommendedTier = 'low';
+    floorRule = 'floor:long_unclassified';
     signals.push(floorRule);
   }
 
@@ -750,7 +867,36 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     simpleCapped = false;
     signals.push(floorRule);
   }
-  const floorBumped = floorRule !== undefined;
+
+  const { confidence, ambiguous, extraSignal } = computeConfidenceAndAmbiguity({
+    score,
+    tier: recommendedTier,
+    floorRule,
+    simpleCapped,
+    evidenceDimCount,
+    reasoningHitCount,
+    simpleHitCount,
+    isTypoOnly,
+    normalizedLength: normalized.length,
+  });
+  if (extraSignal) {
+    signals.push(extraSignal);
+  }
+
+  if (opts?.escalateAmbiguousTo && ambiguous) {
+    const lifted = maxTier(recommendedTier, opts.escalateAmbiguousTo);
+    if (lifted !== recommendedTier) {
+      recommendedTier = lifted;
+      signals.push('override:escalate_ambiguous');
+    }
+  }
+  if (opts?.minTier) {
+    const lifted = maxTier(recommendedTier, opts.minTier);
+    if (lifted !== recommendedTier) {
+      recommendedTier = lifted;
+      signals.push('override:min_tier');
+    }
+  }
 
   let taskKind: AutoRouteTaskKind;
   if (recommendedTier === 'high' || reasoningHitCount >= 2 || dimensions.domainSpecificity >= 0.5) {
@@ -859,7 +1005,6 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
   }
 
   const loadLevel = tierToLoadLevel(recommendedTier);
-  const confidence = computeConfidence(score, recommendedTier, floorBumped, simpleCapped);
   const topDims = (Object.keys(dimensions) as AutoRouteDimensionKey[])
     .filter((k) => k !== 'simpleIndicators' && dimensions[k] > 0)
     .sort((a, b) => dimensions[b] * DIMENSION_WEIGHTS[b] - dimensions[a] * DIMENSION_WEIGHTS[a])
@@ -874,6 +1019,9 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     `score=${score}`,
     `dims=${topDims.length > 0 ? topDims.join(',') : 'none'}`,
   ];
+  if (ambiguous) {
+    reasonParts.push('ambiguous=true');
+  }
   if (floorRule) {
     reasonParts.push(`rule=${floorRule}`);
   }
@@ -888,6 +1036,7 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     workloadRole,
     preferredCapabilities,
     confidence,
+    ambiguous,
     score,
     taskKind,
     dimensions,

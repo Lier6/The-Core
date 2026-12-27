@@ -1,6 +1,10 @@
 export {
+  assertMemoryNotLocked,
   assertValidMemoryId,
   DEFAULT_MEMORY_SCOPE,
+  isMemoryLocked,
+  isPathInLockedMemoryDir,
+  LOCKED_MEMORY_DIR,
   MEMORY_STATUSES,
   normalizeMemoryScope,
   normalizeMemoryStatus,
@@ -42,5 +46,7 @@ export {
   type SaveMemoryInput,
   type SaveMemoryResult,
   type SearchStrategy,
+  type UnlockMemoryOptions,
+  type UnlockMemoryResult,
   type UpdateMemoryStatusResult,
 } from './store.ts';

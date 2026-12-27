@@ -81,6 +81,7 @@ export interface InsightReport {
     archivedCount: number;
     supersededCount: number;
     promotedCount: number;
+    lockedCount: number;
     verifiedCount: number;
     unverifiedCount: number;
     duplicateGroupCount: number;
@@ -522,6 +523,7 @@ export function buildInsight(opts: InsightOptions): InsightReport {
       archivedCount: drift.archivedCount,
       supersededCount: drift.supersededCount,
       promotedCount: drift.promotedCount,
+      lockedCount: drift.lockedCount,
       verifiedCount: drift.verifiedCount,
       unverifiedCount: drift.unverifiedCount,
       duplicateGroupCount: drift.duplicateGroups.length,

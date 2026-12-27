@@ -19,6 +19,7 @@ export interface MemoryEntry {
   tags: string[];
   importance: number;
   verified: boolean;
+  locked?: boolean;
   status?: MemoryStatus;
   scope?: string;
   reinforceCount?: number;
@@ -57,6 +58,12 @@ const VALID_ID_RE = /^[a-z0-9][a-z0-9-_]*$/;
 
 /** Subdirectory of the memory dir holding lessons that must never be rewritten. */
 export const LOCKED_MEMORY_DIR = 'locked';
+
+export function isPathInLockedMemoryDir(markdownDir: string, filePath: string): boolean {
+  const lockedDir = path.resolve(markdownDir, LOCKED_MEMORY_DIR);
+  const rel = path.relative(lockedDir, path.resolve(filePath));
+  return rel.length > 0 && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
 
 export function isMemoryLocked(markdownDir: string, id: string): boolean {
   return fs.existsSync(path.join(markdownDir, LOCKED_MEMORY_DIR, `${id}.md`));

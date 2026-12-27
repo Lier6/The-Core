@@ -346,11 +346,12 @@ export function runSelfcheck(opts: SelfcheckOptions): SelfcheckReport {
       code: 'CORE-2001',
       category: 'memory',
       severity: 'OK',
-      message: `Memory corpus healthy (${drift.markdownCount} Markdown entries, ${drift.verifiedCount} verified).`,
+      message: `Memory corpus healthy (${drift.markdownCount} Markdown entries, ${drift.verifiedCount} verified${drift.lockedCount > 0 ? `, ${drift.lockedCount} locked` : ''}).`,
       details: {
         markdownCount: drift.markdownCount,
         verifiedCount: drift.verifiedCount,
         unverifiedCount: drift.unverifiedCount,
+        lockedCount: drift.lockedCount,
       },
     });
   }
@@ -459,6 +460,17 @@ export function runSelfcheck(opts: SelfcheckOptions): SelfcheckReport {
       category: 'memory',
       severity: 'OK',
       message: 'No legacy v2 data/index.sqlite file present.',
+    });
+  }
+
+  // CORE-2005: Shadowed unlocked files sharing an ID with a locked lesson
+  if (drift.shadowedLockedIds.length > 0) {
+    checks.push({
+      code: 'CORE-2005',
+      category: 'memory',
+      severity: 'WARN',
+      message: `Detected ${drift.shadowedLockedIds.length} unlocked memory file(s) shadowed by locked lessons: ${drift.shadowedLockedIds.join(', ')}.`,
+      details: { shadowedLockedIds: drift.shadowedLockedIds },
     });
   }
 

@@ -45,8 +45,8 @@ Configure capability priority in `config/routing.local.json` (`routing.capabilit
 - **Setup overhead for remote orchestration:** Running **the Core** standalone is instant, while enabling **the Assistant** remotely requires a Discord bot/guild, allowlisted user IDs, systemd/env hardening (and node agents/tokens if enabling Fleet).
 - **Single-operator / small-team focus:** Built on local Markdown + SQLite rather than multi-tenant cloud services or visual no-code pipelines.
 - **Memory still benefits from periodic curation:** While `project:<slug>` scoping, Dual-Memory separation, and temporal decay curb cross-project noise, keeping recall sharp still relies on periodic `archive` / `supersede` / `promote` maintenance and keeping personal `MEMORY.md` concise.
-- **Heuristic routing:** load tier and `workloadRole` come from EN/VI regex heuristics. Prompts are normalized to Unicode NFC (Vietnamese typed on macOS/iOS classifies the same), and debugging requests (crash, hang, find the cause) or small code changes (rename, write a function) no longer stay on `fast`. Unusual phrasing can still be misclassified, and a high `confidence` does not guarantee a correct result; pass an explicit tier or capability when it matters.
-- **Locked lessons:** `learning lock <id>` moves a lesson to `data/memory/locked/`; the CLI then refuses to rewrite, archive or supersede it, and there is no unlock command.
+- **Heuristic routing:** load tier and `workloadRole` come from EN/VI regex heuristics (Unicode NFC normalized, covering stack traces/error codes and colloquial small code edits). Low-signal or near-boundary prompts report `ambiguous: true` with lowered `confidence`, long unclassified prompts lift to `low`, and `route auto` supports `--min-tier` and `--escalate-ambiguous`.
+- **Locked lessons:** `learning lock <id>` moves a lesson to `data/memory/locked/` (`locked: true`, exempt from temporal decay, and shadowed unlocked copies are flagged in `selfcheck`/`insight`). List them with `learning locked`; rewrites, archive, supersede, and promote remain blocked by default. Unlocking is fail-closed and requires `THE_CORE_ALLOW_UNLOCK=1` plus `--confirm-unlock <id>` and `--reason`.
 
 ## 3-Layer Boundary
 
@@ -86,13 +86,15 @@ No background daemon, chat bot, cron scheduler, or HTTP proxy/gateway lives insi
 ```bash
 node bin/the-core.ts config validate --json
 node bin/the-core.ts route high [--breaker-db <path>] [--capabilities a,b] [--capability-mode tier_first|capability_first] [--exclude-models m1,m2] [--dry-run] --json
-node bin/the-core.ts route auto --prompt "..." [--capabilities a,b] [--capability-mode tier_first|capability_first] [--exclude-models m1,m2] [--dry-run] --json
+node bin/the-core.ts route auto --prompt "..." [--capabilities a,b] [--capability-mode tier_first|capability_first] [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--exclude-models m1,m2] [--dry-run] --json
 node bin/the-core.ts route decompose --prompt "..." --json
 node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
 node bin/the-core.ts memory search "stream-json" [--include-archived|--include-history] [--compact] [--max-chars <n>] --json
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
 node bin/the-core.ts learning lock <id> [--root <dir>] --json
+node bin/the-core.ts learning locked [--root <dir>] [--limit <n>] --json
+node bin/the-core.ts learning unlock <id> --confirm-unlock <id> --reason <text> [--root <dir>] --json
 node bin/the-core.ts learning archive <id> [--root <dir>] --json
 node bin/the-core.ts learning supersede <id> [--by <replacement-id>] [--root <dir>] --json
 node bin/the-core.ts learning promote <id> --skill <slug> [--root <dir>] --json
