@@ -1,0 +1,304 @@
+{
+  "schemaVersion": 3,
+  "routing": {
+    "capabilityMode": "tier_first"
+  },
+  "groups": {
+    "neon-coding": {
+      "provider": "agy-cli",
+      "loadTier": "heavy",
+      "reasoning": "high",
+      "models": [
+        "gemini-4-neon-high",
+        "gemini-4-neon-medium"
+      ],
+      "defaultModel": "gemini-4-neon-high",
+      "priority": 1,
+      "capabilities": [
+        "agentic_coding",
+        "architecture",
+        "reasoning",
+        "code",
+        "ops",
+        "text"
+      ],
+      "enabled": true,
+      "profiles": {
+        "high": {
+          "model": "gemini-4-neon-high",
+          "loadTier": "heavy",
+          "reasoning": "high"
+        },
+        "medium": {
+          "model": "gemini-4-neon-medium",
+          "loadTier": "heavy",
+          "reasoning": "medium"
+        }
+      }
+    },
+    "orchestrator-neon": {
+      "provider": "agy-cli",
+      "loadTier": "heavy",
+      "reasoning": "medium",
+      "models": [
+        "Orchestrator (Neon)",
+        "gemini-pro-orchestrator"
+      ],
+      "defaultModel": "Orchestrator (Neon)",
+      "priority": 2,
+      "capabilities": [
+        "orchestrator",
+        "agentic_coding",
+        "reasoning",
+        "code",
+        "text"
+      ],
+      "enabled": true
+    },
+    "claude-opus": {
+      "provider": "claude-cli",
+      "loadTier": "heavy",
+      "reasoning": "high",
+      "models": [
+        "opus",
+        "sonnet"
+      ],
+      "defaultModel": "opus",
+      "priority": 3,
+      "capabilities": [
+        "audit",
+        "verification",
+        "deep_reasoning",
+        "architecture",
+        "agentic_coding",
+        "reasoning",
+        "code",
+        "text"
+      ],
+      "disabled": true,
+      "profiles": {
+        "high": {
+          "model": "opus",
+          "loadTier": "heavy",
+          "reasoning": "high"
+        },
+        "medium": {
+          "model": "sonnet",
+          "loadTier": "heavy",
+          "reasoning": "medium"
+        }
+      }
+    },
+    "carbon-deep": {
+      "provider": "agy-cli",
+      "loadTier": "heavy",
+      "reasoning": "high",
+      "models": [
+        "gemini-4-carbon-high",
+        "gemini-4-carbon-medium"
+      ],
+      "defaultModel": "gemini-4-carbon-high",
+      "priority": 4,
+      "capabilities": [
+        "system_architecture",
+        "audit",
+        "verification",
+        "deep_reasoning",
+        "architecture",
+        "reasoning",
+        "code",
+        "text"
+      ],
+      "enabled": true,
+      "profiles": {
+        "high": {
+          "model": "gemini-4-carbon-high",
+          "loadTier": "heavy",
+          "reasoning": "high"
+        },
+        "medium": {
+          "model": "gemini-4-carbon-medium",
+          "loadTier": "heavy",
+          "reasoning": "medium"
+        }
+      }
+    },
+    "orchestrator-carbon": {
+      "provider": "agy-cli",
+      "loadTier": "heavy",
+      "reasoning": "high",
+      "models": [
+        "Orchestrator (Carbon)"
+      ],
+      "defaultModel": "Orchestrator (Carbon)",
+      "priority": 5,
+      "capabilities": [
+        "orchestrator_system",
+        "orchestrator",
+        "system_architecture",
+        "architecture",
+        "deep_reasoning",
+        "reasoning",
+        "code",
+        "text"
+      ],
+      "enabled": true
+    },
+    "claude-sonnet": {
+      "provider": "claude-cli",
+      "loadTier": "heavy",
+      "reasoning": "medium",
+      "models": [
+        "sonnet",
+        "haiku"
+      ],
+      "defaultModel": "sonnet",
+      "priority": 6,
+      "capabilities": [
+        "agentic_coding",
+        "code",
+        "ops",
+        "text"
+      ],
+      "disabled": true,
+      "profiles": {
+        "medium": {
+          "model": "sonnet",
+          "loadTier": "heavy",
+          "reasoning": "medium"
+        },
+        "low": {
+          "model": "sonnet",
+          "loadTier": "heavy",
+          "reasoning": "medium"
+        },
+        "fast": {
+          "model": "haiku",
+          "loadTier": "fast",
+          "reasoning": "low"
+        }
+      }
+    },
+    "light-ops": {
+      "provider": "agy-cli",
+      "loadTier": "light",
+      "reasoning": "low",
+      "models": [
+        "gemini-helium-medium"
+      ],
+      "defaultModel": "gemini-helium-medium",
+      "priority": 7,
+      "capabilities": [
+        "ops",
+        "code",
+        "text"
+      ],
+      "enabled": true
+    },
+    "fast-triage": {
+      "provider": "agy-cli",
+      "loadTier": "fast",
+      "reasoning": "low",
+      "models": [
+        "gemini-helium-low"
+      ],
+      "defaultModel": "gemini-helium-low",
+      "priority": 8,
+      "capabilities": [
+        "fast",
+        "text"
+      ],
+      "enabled": true
+    },
+    "codex": {
+      "provider": "codex-cli",
+      "loadTier": "heavy",
+      "reasoning": "medium",
+      "models": [
+        "codex-heavy-high",
+        "codex-heavy-medium"
+      ],
+      "defaultModel": "codex-heavy-medium",
+      "apiKeyEnvVar": "OPENAI_API_KEY",
+      "priority": 12,
+      "capabilities": [
+        "agentic_coding",
+        "code",
+        "text"
+      ],
+      "disabled": true,
+      "profiles": {
+        "high": {
+          "model": "codex-heavy-high",
+          "loadTier": "heavy",
+          "reasoning": "high"
+        },
+        "medium": {
+          "model": "codex-heavy-medium",
+          "loadTier": "heavy",
+          "reasoning": "medium"
+        }
+      }
+    }
+  },
+  "tiers": {
+    "high": {
+      "groups": [
+        "neon-coding",
+        "orchestrator-neon",
+        "claude-opus",
+        "carbon-deep",
+        "orchestrator-carbon",
+        "claude-sonnet"
+      ],
+      "fallbackTiers": [
+        "medium",
+        "low",
+        "fast"
+      ],
+      "description": "Hybrid specialty: Neon first for single-repo coding/architecture, Claude Opus for deep_audit (opt-in), Carbon / Orchestrator (Carbon) for system_architect, bidirectional failover."
+    },
+    "medium": {
+      "groups": [
+        "orchestrator-neon",
+        "claude-sonnet",
+        "neon-coding",
+        "light-ops"
+      ],
+      "fallbackTiers": [
+        "low",
+        "fast"
+      ],
+      "description": "Multi-file feature implementation via native Orchestrator (Neon), Claude Sonnet failover (opt-in), interactive Neon fallback, and light ops."
+    },
+    "low": {
+      "groups": [
+        "light-ops",
+        "claude-sonnet",
+        "fast-triage"
+      ],
+      "fallbackTiers": [
+        "fast"
+      ],
+      "description": "Targeted edits, ops health checks, config tweaks, and routine diagnostics (delegated Haiku failover when Claude is enabled)."
+    },
+    "fast": {
+      "groups": [
+        "fast-triage",
+        "light-ops",
+        "claude-sonnet"
+      ],
+      "fallbackTiers": [
+        "low"
+      ],
+      "description": "Triage, log compression, classification, and quick lookups."
+    }
+  },
+  "breaker": {
+    "rateLimitThreshold": 2,
+    "rateLimitCooldownMs": 30000,
+    "rateLimitMaxCooldownMs": 180000,
+    "quotaCooldownMs": 3600000,
+    "halfOpenMaxProbes": 1
+  }
+}

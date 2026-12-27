@@ -31,7 +31,7 @@
 - **No background clutter:** Zero web servers, chat bots, or background daemons live in this repo.
 
 ### Honest Trade-Offs (Cons)
-- **Needs placeholder model names replaced once:** Before connecting to real AI CLIs, copy `config/routing.example.json` to `config/routing.local.json` and fill in your real model names (see our visual guide).
+- **Ready-made preset + auto version matching:** `config/routing.example.json` stays neutral for tests, while `config/routing.preset.agy-claude.example.json` ships a ready-to-copy hybrid classification (Neon / Orchestrator / Carbon / Helium + opt-in Claude). Once real family names are in `config/routing.local.json`, **the Assistant** auto-matches new version bumps from `agy models` across releases (and Claude aliases `opus`/`sonnet`/`haiku` auto-track updates).
 - **Text/CLI only by itself:** It has no buttons, chat window, or desktop GUI unless paired with **the Assistant**.
 - **Bring your own Node 24 & AI CLIs:** Ships no built-in AI models or free credits.
 - **Smart router uses pattern rules:** Unusual wording can occasionally land on the wrong tier — override anytime with `--min-tier`, `--escalate-ambiguous`, or an explicit tier.
@@ -39,12 +39,25 @@
 
 ---
 
+## Curated Routing Preset (`config/routing.preset.agy-claude.example.json`)
+
+Copy this ready-made preset straight to `config/routing.local.json` instead of editing placeholders from scratch (optional `claude-*` groups start `disabled: true` — flip to `false` when `CLAUDE_CLI_ENABLED=true`):
+
+| Tier | Primary -> Fallback Order | Typical Role |
+| --- | --- | --- |
+| `high` | `neon-coding` → `orchestrator-neon` → `claude-opus` *(opt-in)* → `carbon-deep` → `orchestrator-carbon` → `claude-sonnet` *(opt-in)* | Single-repo coding/architecture (`neon-coding`), `deep_audit` (`claude-opus`), `system_architect` (`carbon-deep` / `orchestrator-carbon`) |
+| `medium` | `orchestrator-neon` → `claude-sonnet` *(opt-in)* → `neon-coding` → `light-ops` | Multi-file feature work & tests |
+| `low` | `light-ops` (`gemini-helium-medium`) → `claude-sonnet` *(opt-in)* → `fast-triage` | Targeted edits, ops checks, config tweaks |
+| `fast` | `fast-triage` (`gemini-helium-low`) → `light-ops` → `claude-sonnet` *(opt-in, delegated Haiku only)* | Triage, log compression, quick lookups |
+
+> **How auto-updating works:** `the-core` stays a pure offline JSON router (it does not call `agy models` itself). Once family names are in `config/routing.local.json`, **the Assistant** (`src/adapters/agy-model-resolver.ts`) automatically matches new version numbers from `agy models` across releases, and Claude short aliases (`opus`/`sonnet`/`haiku`) follow the latest release automatically.
+
 ## Setup Guide (AI-Assisted, Zero `/opt` Friction)
 
 - **English:** [`docs/SETUP.md`](./docs/SETUP.md)
 - **Tiếng Việt:** [`docs/SETUP.vi.md`](./docs/SETUP.vi.md)
 
-Clone into `~/apps` (never `/opt`), then paste **one prompt** into your existing AI CLI (`agy`, `claude`, or `codex`) to replace placeholder names in `config/routing.local.json`, rebuild the search index, and run checks automatically.
+Clone into `~/apps` (never `/opt`), then paste **one prompt** into your existing AI CLI (`agy`, `claude`, or `codex`) to copy `config/routing.preset.agy-claude.example.json` to `config/routing.local.json`, rebuild the search index, and run checks automatically.
 
 ---
 
@@ -75,7 +88,7 @@ npm test
 ## Developer & Architecture Reference
 
 - **9 core modules (`src/`):** `config/` (v3 routing schema + hot-reload), `circuit-breaker/` (3-state `CLOSED -> OPEN -> HALF_OPEN`), `router/` (16-dimension EN/VI NFC classifier + `workloadRole` + 0-token `Architect -> Worker` decomposition), `memory/` (Markdown SSOT + rebuildable `node:sqlite` FTS5 BM25 + project scoping + decay + locked lessons), `skill-loader/` (fail-closed `SKILL.md` gate), `handoff/` (compact CLI handoff JSON), `diagnostics/` (`selfcheck`, `insight`), `radar/` (read-only GitHub topic scan with untrusted-content sanitizer), `safety/` (`.env`/symlink/secret guards).
-- **Config files:** `config/routing.example.json` (neutral template), `config/routing.specialty.example.json` (role-based example), `config/routing.local.json` (your gitignored real models).
+- **Config files:** `config/routing.example.json` (neutral test template), `config/routing.preset.agy-claude.example.json` (curated hybrid preset), `config/routing.specialty.example.json` (neutral role-based example), `config/routing.local.json` (your gitignored config).
 - **Hard boundary:** No daemon, bot, cron, or HTTP server inside `src/` or `bin/`.
 - **Verification:** `npm test`, `selfcheck --strict --json`, `learning sync --check --json`.
 

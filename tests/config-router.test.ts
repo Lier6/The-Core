@@ -9,6 +9,7 @@ import {
   RoutingConfigStore,
   validateRoutingConfig,
 } from '../src/config/index.ts';
+import { GroupCircuitBreaker } from '../src/circuit-breaker/index.ts';
 import { DynamicRouter } from '../src/router/index.ts';
 
 function delay(ms: number): Promise<void> {
@@ -203,5 +204,52 @@ describe('Config & Dynamic 2-Tier Router (with hot-reload)', () => {
     badSecretKey.groups['heavy-high'].token = 'not-allowed';
     const res2 = validateRoutingConfig(badSecretKey);
     assert.equal(res2.ok, false);
+  });
+
+  it('loads curated routing.preset.agy-claude.example.json and routes all 4 tiers cleanly', () => {
+    const presetPath = path.resolve(import.meta.dirname, '..', 'config', 'routing.preset.agy-claude.example.json');
+    const cfgStore = new RoutingConfigStore({ configPath: presetPath });
+    const breaker = new GroupCircuitBreaker({ dbPath: ':memory:', policy: cfgStore.getConfig().breaker });
+    const router = new DynamicRouter({ configStore: cfgStore, breaker });
+    try {
+      assert.equal(router.route({ tier: 'high' }).groupId, 'neon-coding');
+      assert.equal(router.route({ tier: 'medium' }).groupId, 'orchestrator-neon');
+      assert.equal(router.route({ tier: 'low' }).groupId, 'light-ops');
+      assert.equal(router.route({ tier: 'fast' }).groupId, 'fast-triage');
+
+      const enabledCfg = structuredClone(cfgStore.getConfig()) as {
+        groups: Record<string, { disabled?: boolean; enabled?: boolean }>;
+      };
+      enabledCfg.groups['claude-opus'].disabled = false;
+      enabledCfg.groups['claude-opus'].enabled = true;
+      enabledCfg.groups['claude-sonnet'].disabled = false;
+      enabledCfg.groups['claude-sonnet'].enabled = true;
+
+      const tmpDir = makeTempDir();
+      const tmpPath = path.join(tmpDir, 'routing.local.json');
+      writeJson(tmpPath, enabledCfg);
+      const enabledStore = new RoutingConfigStore({ configPath: tmpPath });
+      const enabledBreaker = new GroupCircuitBreaker({ dbPath: ':memory:', policy: enabledStore.getConfig().breaker });
+      const enabledRouter = new DynamicRouter({
+        configStore: enabledStore,
+        breaker: enabledBreaker,
+      });
+      try {
+        assert.equal(
+          enabledRouter.route({
+            tier: 'high',
+            preferredCapabilities: ['audit', 'verification', 'deep_reasoning'],
+            excludeGroups: ['carbon-deep', 'orchestrator-carbon'],
+          }).groupId,
+          'claude-opus',
+        );
+      } finally {
+        enabledBreaker.close();
+        enabledStore.close();
+      }
+    } finally {
+      breaker.close();
+      cfgStore.close();
+    }
   });
 });

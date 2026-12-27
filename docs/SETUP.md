@@ -27,7 +27,9 @@ git clone https://github.com/Lier6/The-Core.git the-core
 
 ## Step 2 — Let Your AI Configure It (Recommended)
 
-![Replace placeholder model names with real models](./images/model-mapping.svg)
+![Ready-made routing preset and automatic model version matching](./images/model-mapping.svg)
+
+`the-core` stays a pure offline JSON router (it does not call `agy models` itself). Copy the curated preset `config/routing.preset.agy-claude.example.json` straight to `config/routing.local.json` (`neon-coding`, `orchestrator-neon`, `carbon-deep`, `orchestrator-carbon`, `light-ops`, `fast-triage`, plus opt-in `claude-opus`/`claude-sonnet`). When paired with **the Assistant**, new model versions from `agy models` auto-match across releases without manual edits.
 
 Open your AI CLI inside `~/apps/the-core` and paste:
 
@@ -35,7 +37,7 @@ Open your AI CLI inside `~/apps/the-core` and paste:
 Configure this the-core repo for my account:
 1. Verify node -v (>= 24).
 2. Run `agy models` (and check if `claude` / `codex` are installed).
-3. Copy `config/routing.example.json` to `config/routing.local.json` and replace `heavy-high`, `heavy-medium`, `light-low`, and `fast-low` with real model names from `agy models`.
+3. Copy `config/routing.preset.agy-claude.example.json` to `config/routing.local.json` and adjust only if my account lists different model names. Only set `claude-opus` / `claude-sonnet` to `"disabled": false` if I use Claude CLI.
 4. Run `node bin/the-core.ts memory rebuild --json`, `node bin/the-core.ts selfcheck --strict --json`, and `npm test`.
 5. Never read, print, or modify real `.env` files or secrets, and do not run `sudo`.
 ```
@@ -45,9 +47,7 @@ Configure this the-core repo for my account:
 
 ```bash
 cd ~/apps/the-core
-agy models
-cp config/routing.example.json config/routing.local.json
-# Replace heavy-high, heavy-medium, light-low, fast-low with real names from `agy models`
+cp config/routing.preset.agy-claude.example.json config/routing.local.json
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts selfcheck --strict --json
 npm test

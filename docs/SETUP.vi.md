@@ -27,7 +27,9 @@ git clone https://github.com/Lier6/The-Core.git the-core
 
 ## Bước 2 — Nhờ AI tự cấu hình (Khuyến nghị)
 
-![Thay tên model mẫu bằng tên model thật](./images/model-mapping.svg)
+![Preset phân loại sẵn và cơ chế tự khớp version model](./images/model-mapping.svg)
+
+`the-core` là lõi JSON offline thuần túy (không tự gọi `agy models`). Copy thẳng preset phân loại sẵn `config/routing.preset.agy-claude.example.json` sang `config/routing.local.json` (`neon-coding`, `orchestrator-neon`, `carbon-deep`, `orchestrator-carbon`, `light-ops`, `fast-triage`, kèm tùy chọn `claude-opus`/`claude-sonnet`). Khi ghép cặp với **the Assistant**, version model mới từ `agy models` được tự khớp qua từng đợt update.
 
 Mở AI CLI ngay trong `~/apps/the-core` và dán prompt này:
 
@@ -35,7 +37,7 @@ Mở AI CLI ngay trong `~/apps/the-core` và dán prompt này:
 Hãy cấu hình repo the-core cho tài khoản của mình:
 1. Kiểm tra node -v (>= 24).
 2. Chạy `agy models` (và kiểm tra xem có cài `claude` / `codex` không).
-3. Copy `config/routing.example.json` sang `config/routing.local.json` và thay `heavy-high`, `heavy-medium`, `light-low`, `fast-low` bằng tên model thật từ `agy models`.
+3. Copy `config/routing.preset.agy-claude.example.json` sang `config/routing.local.json` và chỉ sửa nếu tài khoản mình liệt kê tên model khác. Chỉ đổi `claude-opus` / `claude-sonnet` sang `"disabled": false` nếu mình dùng Claude CLI.
 4. Chạy `node bin/the-core.ts memory rebuild --json`, `node bin/the-core.ts selfcheck --strict --json`, và `npm test`.
 5. Không đọc, in hay sửa file `.env` thật/secret và không chạy `sudo`.
 ```
@@ -45,9 +47,7 @@ Hãy cấu hình repo the-core cho tài khoản của mình:
 
 ```bash
 cd ~/apps/the-core
-agy models
-cp config/routing.example.json config/routing.local.json
-# Thay heavy-high, heavy-medium, light-low, fast-low bằng tên thật từ `agy models`
+cp config/routing.preset.agy-claude.example.json config/routing.local.json
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts selfcheck --strict --json
 npm test

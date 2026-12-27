@@ -31,7 +31,7 @@
 - **Sạch sẽ, không phình to:** Không chứa bot chat, daemon chạy nền hay web server.
 
 ### Khuyết điểm / Đánh đổi thực tế
-- **Cần thay tên model mẫu 1 lần:** Hãy copy `config/routing.example.json` sang `config/routing.local.json` và điền tên model thật trước khi chạy với AI CLI (có hình minh họa trong hướng dẫn cài đặt).
+- **Có sẵn preset mẫu + tự khớp version mới:** `config/routing.example.json` giữ tên trung lập để chạy test, còn `config/routing.preset.agy-claude.example.json` là bản phân loại sẵn (Neon / Orchestrator / Carbon / Helium + tùy chọn Claude) copy dùng ngay. Khi **the Assistant** chạy, bộ chuẩn hóa model tự khớp version mới từ `agy models` qua từng đợt update (alias `opus`/`sonnet`/`haiku` cũng tự theo bản mới).
 - **Dùng lẻ chỉ có giao diện chữ (CLI):** Muốn bấm nút và điều khiển trên điện thoại thì kết hợp thêm với **the Assistant**.
 - **Tự chuẩn bị Node 24 và tài khoản AI:** Không tặng sẵn model hay credit miễn phí.
 - **Bộ phân loại dùng quy tắc (heuristic):** Câu chữ quá lạ đôi khi có thể chọn lệch mức — có thể ép lại bằng `--min-tier`, `--escalate-ambiguous` hoặc chỉ định thẳng tier.
@@ -39,12 +39,25 @@
 
 ---
 
+## Preset phân loại sẵn (`config/routing.preset.agy-claude.example.json`)
+
+Copy thẳng file này sang `config/routing.local.json` thay vì tự điền từng model mẫu (các nhóm `claude-*` mặc định `disabled: true`, chỉ đổi sang `false` khi bật `CLAUDE_CLI_ENABLED=true`):
+
+| Bậc tải | Thứ tự chính → dự phòng | Vai trò điển hình |
+| --- | --- | --- |
+| `high` | `neon-coding` → `orchestrator-neon` → `claude-opus` *(tùy chọn)* → `carbon-deep` → `orchestrator-carbon` → `claude-sonnet` *(tùy chọn)* | Code/kiến trúc 1 repo (`neon-coding`), `deep_audit` (`claude-opus`), `system_architect` (`carbon-deep` / `orchestrator-carbon`) |
+| `medium` | `orchestrator-neon` → `claude-sonnet` *(tùy chọn)* → `neon-coding` → `light-ops` | Làm tính năng nhiều file & test |
+| `low` | `light-ops` (`gemini-helium-medium`) → `claude-sonnet` *(tùy chọn)* → `fast-triage` | Sửa nhỏ, kiểm tra vận hành, chỉnh config |
+| `fast` | `fast-triage` (`gemini-helium-low`) → `light-ops` → `claude-sonnet` *(tùy chọn, Haiku chỉ chạy khi Opus giao)* | Phân loại nhanh, nén log, tra cứu ngắn |
+
+> **Cơ chế tự nhận diện & cập nhật version:** `the-core` là lõi JSON offline thuần túy (không tự gọi `agy models`). Sau khi có tên họ model trong `config/routing.local.json`, **the Assistant** (`src/adapters/agy-model-resolver.ts`) sẽ tự khớp version mới từ `agy models` qua từng đợt phát hành mà bạn không cần sửa JSON tay; riêng alias `opus`/`sonnet`/`haiku` của Claude CLI cũng tự bám bản mới nhất.
+
 ## Hướng dẫn cài đặt (Nhờ AI cấu hình trong `~/apps`)
 
 - **Tiếng Việt:** [`docs/SETUP.vi.md`](./docs/SETUP.vi.md)
 - **English:** [`docs/SETUP.md`](./docs/SETUP.md)
 
-Clone vào `~/apps` (không đặt thẳng vào `/opt`), rồi dán **1 prompt có sẵn** vào AI CLI (`agy`, `claude`, hoặc `codex`) để tự điền `config/routing.local.json`, rebuild chỉ mục và chạy kiểm tra.
+Clone vào `~/apps` (không đặt thẳng vào `/opt`), rồi dán **1 prompt có sẵn** vào AI CLI (`agy`, `claude`, hoặc `codex`) để tự copy `config/routing.preset.agy-claude.example.json` sang `config/routing.local.json`, rebuild chỉ mục và chạy kiểm tra.
 
 ---
 
@@ -75,7 +88,7 @@ npm test
 ## Tham khảo kỹ thuật cho lập trình viên
 
 - **9 module cốt lõi (`src/`):** `config/` (schema v3 + hot-reload), `circuit-breaker/` (3 trạng thái `CLOSED -> OPEN -> HALF_OPEN`), `router/` (phân loại 16 chiều EN/VI chuẩn hóa Unicode NFC + `workloadRole` + tách pha 0-token `Architect -> Worker`), `memory/` (Markdown SSOT + `node:sqlite` FTS5 BM25 rebuild được + tách `scope` + temporal decay + khoá bài học), `skill-loader/` (permission gate fail-closed cho `SKILL.md`), `handoff/` (gói bàn giao JSON ngắn gọn), `diagnostics/` (`selfcheck`, `insight`), `radar/` (quét repo chỉ-đọc kèm lọc prompt-injection/secret), `safety/` (chặn `.env`/symlink/rò rỉ secret).
-- **File cấu hình:** `config/routing.example.json` (mẫu trung lập), `config/routing.specialty.example.json` (mẫu theo vai trò), `config/routing.local.json` (cấu hình thật của bạn, gitignored).
+- **File cấu hình:** `config/routing.example.json` (mẫu trung lập cho test), `config/routing.preset.agy-claude.example.json` (preset phân loại sẵn), `config/routing.specialty.example.json` (mẫu theo vai trò trung lập), `config/routing.local.json` (cấu hình cục bộ, gitignored).
 - **Ranh giới sạch:** Không chứa daemon, bot, cron hay HTTP server trong `src/` hoặc `bin/`.
 - **Kiểm chứng:** `npm test`, `selfcheck --strict --json`, `learning sync --check --json`.
 
