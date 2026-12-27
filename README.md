@@ -21,7 +21,7 @@
 
 ---
 
-## Pros & Cons (Plain-Language Guide)
+## Pros & Cons
 
 ### What You'll Love (Pros)
 - **Zero extra dependencies:** Pure Node.js 24 built-ins — tiny, fast, and easy to audit.
@@ -39,14 +39,12 @@
 
 ---
 
-## Setup Guide (Step-by-Step With Visuals)
-
-Start here to get running in under 5 minutes:
+## Setup Guide (AI-Assisted, Zero `/opt` Friction)
 
 - **English:** [`docs/SETUP.md`](./docs/SETUP.md)
 - **Tiếng Việt:** [`docs/SETUP.vi.md`](./docs/SETUP.vi.md)
 
-Includes diagrams showing how **the Core** works and how to map `config/routing.example.json` -> `config/routing.local.json`.
+Clone into `~/apps` (never `/opt`), then paste **one prompt** into your existing AI CLI (`agy`, `claude`, or `codex`) to replace placeholder names in `config/routing.local.json`, rebuild the search index, and run checks automatically.
 
 ---
 

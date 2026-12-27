@@ -21,7 +21,7 @@
 
 ---
 
-## Ưu & Khuyết điểm (Dễ hiểu cho cả người không chuyên)
+## Ưu & Khuyết điểm
 
 ### Ưu điểm nổi bật
 - **Không phụ thuộc thư viện ngoài:** Chỉ dùng sẵn Node.js 24 nên rất nhẹ, nhanh và dễ kiểm tra an toàn.
@@ -39,14 +39,12 @@
 
 ---
 
-## Hướng dẫn cài đặt (Từng bước kèm hình minh họa)
-
-Mời bạn xem mục hướng dẫn riêng dễ làm theo trong 5 phút:
+## Hướng dẫn cài đặt (Nhờ AI cấu hình trong `~/apps`)
 
 - **Tiếng Việt:** [`docs/SETUP.vi.md`](./docs/SETUP.vi.md)
 - **English:** [`docs/SETUP.md`](./docs/SETUP.md)
 
-Có kèm hình minh họa kiến trúc và cách chuyển `config/routing.example.json` -> `config/routing.local.json`.
+Clone vào `~/apps` (không đặt thẳng vào `/opt`), rồi dán **1 prompt có sẵn** vào AI CLI (`agy`, `claude`, hoặc `codex`) để tự điền `config/routing.local.json`, rebuild chỉ mục và chạy kiểm tra.
 
 ---
 

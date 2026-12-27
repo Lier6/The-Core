@@ -1,66 +1,66 @@
-# Illustrated Setup Guide — the Core (Standalone)
+# Setup Guide — the Core (Standalone)
 
-You can use **the Core** on its own inside any terminal or code editor — no Discord bot, no server, and no external npm packages required.
+Use **the Core** on its own inside any terminal or code editor — no Discord bot, no background daemon, and **0 npm dependencies**.
 
 ![What the Core does](./images/core-architecture.svg)
 
 ---
 
-## Step 0 — What You Need
+## Step 0 — Prerequisites
 
 - [ ] **Node.js 24 or newer** (`node -v`).
 - [ ] **Git** (`git --version`).
-- [ ] *(Optional)* An AI CLI (`agy`, `claude`, or `codex`) if you want to pair **the Core** with real model lists.
+- [ ] An AI CLI (`agy`, `claude`, or `codex`) if you want to map real model lists.
 
 ---
 
-## Step 1 — Clone & Verify
+## Step 1 — Clone Into Your User Folder (`~/apps`)
 
 ```bash
+mkdir -p ~/apps && cd ~/apps
 git clone https://github.com/Lier6/The-Core.git the-core
-cd the-core
-npm test
 ```
 
-There is **no** `npm install` step because **the Core** has `0` dependencies.
+> Keep the repo in a normal user-owned folder like `~/apps` (not `/opt`) so you and your AI CLI never hit `Permission denied` or root-ownership loops.
 
 ---
 
-## Step 2 — Replace Placeholder Model Names (`config/routing.local.json`)
+## Step 2 — Let Your AI Configure It (Recommended)
 
 ![Replace placeholder model names with real models](./images/model-mapping.svg)
 
-The included `config/routing.example.json` uses neutral labels (`heavy-high`, `heavy-medium`, `light-low`, `fast-low`). Copy it to a local private file before plugging in real model names:
+Open your AI CLI inside `~/apps/the-core` and paste:
 
-```bash
-cp config/routing.example.json config/routing.local.json
+```text
+Configure this the-core repo for my account:
+1. Verify node -v (>= 24).
+2. Run `agy models` (and check if `claude` / `codex` are installed).
+3. Copy `config/routing.example.json` to `config/routing.local.json` and replace `heavy-high`, `heavy-medium`, `light-low`, and `fast-low` with real model names from `agy models`.
+4. Run `node bin/the-core.ts memory rebuild --json`, `node bin/the-core.ts selfcheck --strict --json`, and `npm test`.
+5. Never read, print, or modify real `.env` files or secrets, and do not run `sudo`.
 ```
 
-If you use `agy`, list your real model names with:
+<details>
+<summary>Prefer running commands manually?</summary>
 
 ```bash
+cd ~/apps/the-core
 agy models
-```
-
-Update `models` and `defaultModel` inside `config/routing.local.json` with those real names (it is gitignored so your personal setup stays local). Optional `claude` and `codex` groups are already scaffolded with `"disabled": true` — remove that flag when you want to enable them.
-
----
-
-## Step 3 — Build Search Index & Run Self-Check
-
-```bash
+cp config/routing.example.json config/routing.local.json
+# Replace heavy-high, heavy-medium, light-low, fast-low with real names from `agy models`
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts selfcheck --strict --json
+npm test
 ```
 
-A healthy setup reports `"ok": true` and `"error": 0`.
+</details>
 
 ---
 
-## Step 4 — Try 4 Everyday Commands
+## Step 3 — Try 4 Everyday Commands
 
 ```bash
-# 1. Ask which model tier fits a task (0 AI tokens used)
+# 1. Pick the right model tier for a task (0 AI tokens used)
 node bin/the-core.ts route auto --prompt "Fix a typo in README" --json
 
 # 2. Save a verified lesson to your Markdown notebook
@@ -69,21 +69,15 @@ node bin/the-core.ts learning record --title "Port conflict fix" --content "Free
 # 3. Search past lessons instantly
 node bin/the-core.ts memory search "port conflict" --json
 
-# 4. Lock a critical lesson so nothing can overwrite or decay it
+# 4. Lock a critical lesson against edits or aging
 node bin/the-core.ts learning lock port-conflict-fix --json
 ```
 
 ---
 
-## Step 5 — Connect to `the Assistant` (Optional)
+## Step 4 — Pair With `the Assistant` (Optional)
 
-Want to control everything from Discord on your phone? Follow the companion guide in `the-assistant` (`docs/SETUP.md`) and point these three variables at your `the-core` folder:
-
-```env
-THE_CORE_BIN=node
-THE_CORE_ENTRY=/opt/the-core/bin/the-core.ts
-THE_CORE_ROOT=/opt/the-core
-```
+Want Discord remote control + approval cards? Follow `the-assistant/docs/SETUP.md` — its one-shot `deploy/install-linux.sh` automatically syncs `the-core` from `~/apps/the-core` into `/opt/the-core` without touching your git repo.
 
 ---
 

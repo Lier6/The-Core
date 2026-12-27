@@ -1,6 +1,6 @@
-# Hướng Dẫn Cài Đặt Chi Tiết — the Core (Dùng Độc Lập)
+# Hướng Dẫn Cài Đặt — the Core (Dùng Độc Lập)
 
-Bạn có thể dùng riêng **the Core** ngay trong terminal hoặc trình soạn code — không cần bot Discord, không cần server chạy nền và không cần cài gói npm.
+Dùng riêng **the Core** ngay trong terminal hoặc trình soạn code — không cần bot Discord, không cần daemon chạy nền và **0 thư viện npm**.
 
 ![Chức năng của the Core](./images/core-architecture.svg)
 
@@ -10,80 +10,74 @@ Bạn có thể dùng riêng **the Core** ngay trong terminal hoặc trình so�
 
 - [ ] **Node.js 24 trở lên** (`node -v`).
 - [ ] **Git** (`git --version`).
-- [ ] *(Tùy chọn)* Có sẵn AI CLI (`agy`, `claude`, hoặc `codex`) nếu muốn điền danh sách model thật.
+- [ ] AI CLI (`agy`, `claude`, hoặc `codex`) nếu muốn điền danh sách model thật.
 
 ---
 
-## Bước 1 — Tải repo và kiểm tra
+## Bước 1 — Clone vào thư mục user (`~/apps`)
 
 ```bash
+mkdir -p ~/apps && cd ~/apps
 git clone https://github.com/Lier6/The-Core.git the-core
-cd the-core
-npm test
 ```
 
-**Không** cần chạy `npm install` vì **the Core** có `0` thư viện phụ thuộc.
+> Đặt repo trong thư mục thuộc quyền user như `~/apps` (không đặt trực tiếp ở `/opt`) để tránh lỗi `Permission denied` và không bị khóa quyền `root`.
 
 ---
 
-## Bước 2 — Thay tên model mẫu (`config/routing.local.json`)
+## Bước 2 — Nhờ AI tự cấu hình (Khuyến nghị)
 
 ![Thay tên model mẫu bằng tên model thật](./images/model-mapping.svg)
 
-File mẫu `config/routing.example.json` chỉ chứa tên trung lập (`heavy-high`, `heavy-medium`, `light-low`, `fast-low`). Hãy copy sang file cấu hình riêng trước khi điền tên model thật:
+Mở AI CLI ngay trong `~/apps/the-core` và dán prompt này:
 
-```bash
-cp config/routing.example.json config/routing.local.json
+```text
+Hãy cấu hình repo the-core cho tài khoản của mình:
+1. Kiểm tra node -v (>= 24).
+2. Chạy `agy models` (và kiểm tra xem có cài `claude` / `codex` không).
+3. Copy `config/routing.example.json` sang `config/routing.local.json` và thay `heavy-high`, `heavy-medium`, `light-low`, `fast-low` bằng tên model thật từ `agy models`.
+4. Chạy `node bin/the-core.ts memory rebuild --json`, `node bin/the-core.ts selfcheck --strict --json`, và `npm test`.
+5. Không đọc, in hay sửa file `.env` thật/secret và không chạy `sudo`.
 ```
 
-Nếu dùng `agy`, xem danh sách model thật của bạn bằng:
+<details>
+<summary>Muốn tự gõ lệnh thủ công?</summary>
 
 ```bash
+cd ~/apps/the-core
 agy models
-```
-
-Điền tên model thật vào `models` và `defaultModel` trong `config/routing.local.json` (file này đã nằm trong `.gitignore`). Các nhóm `claude` và `codex` đã có sẵn khung với `"disabled": true` — chỉ cần bỏ cờ đó khi muốn bật.
-
----
-
-## Bước 3 — Tạo chỉ mục tìm kiếm và tự kiểm tra
-
-```bash
+cp config/routing.example.json config/routing.local.json
+# Thay heavy-high, heavy-medium, light-low, fast-low bằng tên thật từ `agy models`
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts selfcheck --strict --json
+npm test
 ```
 
-Khi chạy ổn định, kết quả sẽ có `"ok": true` và `"error": 0`.
+</details>
 
 ---
 
-## Bước 4 — Thử 4 lệnh cơ bản
+## Bước 3 — Thử 4 lệnh cơ bản
 
 ```bash
-# 1. Hỏi xem việc này nên dùng model nhẹ hay mạnh (tốn 0 token)
+# 1. Chọn bậc model phù hợp cho tác vụ (tốn 0 token)
 node bin/the-core.ts route auto --prompt "Sửa lỗi chính tả trong README" --json
 
-# 2. Ghi một bài học đã kiểm chứng vào sổ tay Markdown
+# 2. Ghi bài học đã kiểm chứng vào sổ tay Markdown
 node bin/the-core.ts learning record --title "Port conflict fix" --content "Free port 3000 before starting dev server" --tags dev,ports --verified --json
 
-# 3. Tìm lại bài học cũ tức thì
+# 3. Tìm lại bài học tức thì
 node bin/the-core.ts memory search "port conflict" --json
 
-# 4. Khoá bài học quan trọng để không bị ghi đè hay giảm trọng số
+# 4. Khoá bài học quan trọng để tránh ghi đè hay giảm trọng số
 node bin/the-core.ts learning lock port-conflict-fix --json
 ```
 
 ---
 
-## Bước 5 — Kết nối với `the Assistant` (Tùy chọn)
+## Bước 4 — Ghép cặp với `the Assistant` (Tùy chọn)
 
-Muốn điều khiển từ xa trên Discord? Xem hướng dẫn kèm hình ở repo `the-assistant` (`docs/SETUP.vi.md`) và trỏ 3 biến này vào thư mục `the-core`:
-
-```env
-THE_CORE_BIN=node
-THE_CORE_ENTRY=/opt/the-core/bin/the-core.ts
-THE_CORE_ROOT=/opt/the-core
-```
+Muốn điều khiển từ xa qua Discord kèm thẻ duyệt an toàn? Xem `the-assistant/docs/SETUP.vi.md` — script `deploy/install-linux.sh` sẽ tự sync bản runtime của `the-core` từ `~/apps/the-core` sang `/opt/the-core` mà không đụng repo gốc của bạn.
 
 ---
 
