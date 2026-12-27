@@ -328,6 +328,26 @@ const SYSTEM_MUTATION_RE =
 
 const IMAGE_ATTACHMENT_RE = /hình ảnh đính kèm|ảnh đính kèm|\[attached images?\]|attached image/i;
 
+/** "Design is finished" mentions are context for an export step, not a new design request. */
+const DESIGN_DONE_RE =
+  /(?:thiết kế|thiet ke|dựng|dung|vẽ) (?:xong|rồi)|(?:đã|da) (?:thiết kế|thiet ke|dựng|vẽ)(?: xong)?|(?:finished|done) designing|design(?:ed)? (?:is )?(?:done|finished)/giu;
+
+const EXPORT_FILE_RE =
+  /(?:xuất|\bxuat\b)(?:\s+(?:toàn bộ|toan bo|tất cả|tat ca|lại|lai|hết|het|các|cac|ra|phần|phan))*\s+(?:file|tệp|stl|step|3mf)(?![\p{L}\p{N}_])|\bexport\s+(?:(?:all|the|to|these|those|every)\s+)*(?:stl|step|3mf|files?)\b/iu;
+
+/** Anything that asks for more than running an export keeps the normal scoring. */
+const BEYOND_EXPORT_RE =
+  /thêm|\bthem\b|sửa|\bsua\b|tạo|\btao\b|viết|\bviet\b|lỗi|\bloi\b|\bsai\b|tính năng|\btinh nang\b|chức năng|\bchuc nang\b|tại sao|\btai sao\b|thiết kế|\bthiet ke\b|dựng|vẽ|phân tích|\bphan tich\b|kiểm tra|\bkiem tra\b|\b(?:add|fix|bug|error|create|write|implement|update|refactor|design|audit|review|why|feature)\b/iu;
+
+const EXPORT_ONLY_MAX_CHARS = 200;
+
+const DESIGN_VERB = '(?:thiết kế|thiet ke|dựng|vẽ|làm|tạo|sửa|chỉnh|\\bdesign\\b|\\bmodel\\b)';
+const DESIGN_3D_NOUN = '(?<![\\p{L}\\p{N}_./-])(?:3d|cad|stl|3mf)(?![\\p{L}\\p{N}_])';
+const DESIGN_3D_RE = new RegExp(
+  `${DESIGN_VERB}[^.\\n]{0,60}${DESIGN_3D_NOUN}|${DESIGN_3D_NOUN}[^.\\n]{0,40}(?:thiết kế|thiet ke|\\bdesign\\b)`,
+  'iu',
+);
+
 const CONSTRAINT_PATTERNS: readonly RegExp[] = [
   /\bmust\b/i,
   /\bnever\b/i,
@@ -698,11 +718,9 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     signals.push(floorRule);
   }
 
-  const floorBumped = floorRule !== undefined;
-
   let simpleCapped = false;
   if (
-    !floorBumped &&
+    floorRule === undefined &&
     normalized.length <= 45 &&
     dimensions.simpleIndicators > 0 &&
     reasoningHitCount === 0 &&
@@ -713,6 +731,26 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
     simpleCapped = true;
     signals.push('cap:short_simple');
   }
+
+  // Explicit intents override the score: running an export is light work, 3D/CAD design is not.
+  const withoutDoneDesign = lower.replace(DESIGN_DONE_RE, ' ');
+  const isExportOnly =
+    lower.length <= EXPORT_ONLY_MAX_CHARS &&
+    EXPORT_FILE_RE.test(lower) &&
+    !BEYOND_EXPORT_RE.test(withoutDoneDesign);
+  const isDesign3d = !isExportOnly && DESIGN_3D_RE.test(withoutDoneDesign);
+  if (isExportOnly) {
+    recommendedTier = 'low';
+    floorRule = 'rule:export_only';
+    simpleCapped = false;
+    signals.push(floorRule);
+  } else if (isDesign3d) {
+    recommendedTier = 'high';
+    floorRule = 'floor:design_3d';
+    simpleCapped = false;
+    signals.push(floorRule);
+  }
+  const floorBumped = floorRule !== undefined;
 
   let taskKind: AutoRouteTaskKind;
   if (recommendedTier === 'high' || reasoningHitCount >= 2 || dimensions.domainSpecificity >= 0.5) {
@@ -758,7 +796,10 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
   const isDeepAuditSecurity = DEEP_AUDIT_SECURITY_PATTERNS.some((re) => re.test(lower));
   const hasSystemMutation = imperativeHitCount >= 1 || SYSTEM_MUTATION_RE.test(lower);
 
-  if (recommendedTier === 'high') {
+  if (isDesign3d) {
+    workloadRole = 'deep_architect';
+    preferredCapabilities = ['design_3d', 'orchestrator', 'agentic_coding', 'reasoning', 'code'];
+  } else if (recommendedTier === 'high') {
     if (
       (category === 'review_audit' && !hasSystemMutation) ||
       (isDeepAuditSecurity && reviewAuditHitCount >= 1 && !hasSystemMutation)
@@ -792,7 +833,10 @@ export function classifyPromptForTier(prompt: string): AutoRouteClassification {
       preferredCapabilities = [...WORKLOAD_ROLE_CAPABILITIES.agentic_coding];
     } else {
       workloadRole = 'deep_architect';
-      preferredCapabilities = [...WORKLOAD_ROLE_CAPABILITIES.deep_architect];
+      // Design that also changes code goes to the native orchestrator; read-only design does not.
+      preferredCapabilities = hasSystemMutation
+        ? ['orchestrator', 'agentic_coding', 'reasoning', 'code']
+        : [...WORKLOAD_ROLE_CAPABILITIES.deep_architect];
     }
   } else if (category === 'review_audit') {
     workloadRole = 'deep_audit';
