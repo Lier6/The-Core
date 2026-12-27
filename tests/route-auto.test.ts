@@ -664,3 +664,12 @@ test('2D Workload-Role routing, ops_diagnostic check, failover dedup, and clean 
     specialtyStore.close();
   }
 });
+
+test('specialty example keeps system_architecture on claude-opus (Opus is the system-architecture route when enabled)', () => {
+  const specialty = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, 'config', 'routing.specialty.example.json'), 'utf8'),
+  ) as { groups: Record<string, { capabilities?: string[] }> };
+  const caps = specialty.groups['claude-opus']?.capabilities ?? [];
+  assert.ok(caps.includes('system_architecture'), 'claude-opus must declare system_architecture');
+  assert.ok(caps.includes('deep_reasoning'), 'claude-opus must declare deep_reasoning');
+});
