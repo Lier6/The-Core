@@ -25,7 +25,7 @@ Configure capability priority in `config/routing.local.json` (`routing.capabilit
 
 - **Markdown SSOT + Rebuildable FTS5 Search:** Lessons are saved as plain Markdown files (`data/memory/<id>.md`) with importance scores, **project scoping** (`global` or `project:<slug>`), **temporal decay**, and **reinforcement scoring**, indexed into `node:sqlite` FTS5 (BM25) with safe query escaping and SQL `LIKE` fallback. The SQLite index is 100% rebuildable from Markdown.
 - **Dual-Memory Separation:** **the Core** stores verified technical/code lessons only (scoped so projects never cross-contaminate `skills propose`). When paired with **the Assistant**, personal preferences, habits, `MEMORY.md`, and FTS5 session recall stay separate inside **the Assistant** (`~/.the-assistant/`).
-- **Explicit Lesson Lifecycle:** Entries transition cleanly across `active`, `archived`, `superseded`, and `promoted_to_skill` — never silently hard-deleted.
+- **Explicit Lesson Lifecycle & Locked Lessons:** Entries transition cleanly across `active`, `archived`, `superseded`, and `promoted_to_skill` — never silently hard-deleted. `learning lock <id>` moves critical lessons to `data/memory/locked/` (`locked: true`, exempt from temporal decay, shadowed unlocked copies flagged in `selfcheck`/`insight`), listed via `learning locked`, and fail-closed `learning unlock` requires `THE_CORE_ALLOW_UNLOCK=1` plus `--confirm-unlock <id>` and `--reason`.
 - **Skill Candidate Pipeline:** Groups verified active lessons into draft `SKILL.md` candidates (`skills propose`), tracks review status (`pending` / `approved` / `rejected`), and enforces strict path/symlink/secret permission gates.
 - **Hot-Repo Radar Extraction:** Scans configured open-source topics read-only, sanitizes untrusted README content against prompt injection and secret leaks, and emits structured learning candidates.
 - **16-Dimension Load Routing, Capability Failover & Phased Splitting:** Classifies EN/VI prompts across 16 deterministic dimensions (`loadLevel: NHE | VUA | NANG`, `category`), maps tiers (`fast` / `low` / `medium` / `high`) to neutral model groups with intra-group backup failover (`excludeModels`, `requiredCapabilities`, `fallbackCandidates`), plans 0-token `Architect -> Worker` load decomposition (`route decompose`), and protects accounts via a persistent `CLOSED -> OPEN -> HALF_OPEN` breaker separating short `429` rate limits from long `quota_exhausted` cooldowns.
@@ -45,8 +45,8 @@ Configure capability priority in `config/routing.local.json` (`routing.capabilit
 - **Setup overhead for remote orchestration:** Running **the Core** standalone is instant, while enabling **the Assistant** remotely requires a Discord bot/guild, allowlisted user IDs, systemd/env hardening (and node agents/tokens if enabling Fleet).
 - **Single-operator / small-team focus:** Built on local Markdown + SQLite rather than multi-tenant cloud services or visual no-code pipelines.
 - **Memory still benefits from periodic curation:** While `project:<slug>` scoping, Dual-Memory separation, and temporal decay curb cross-project noise, keeping recall sharp still relies on periodic `archive` / `supersede` / `promote` maintenance and keeping personal `MEMORY.md` concise.
-- **Heuristic routing:** load tier and `workloadRole` come from EN/VI regex heuristics (Unicode NFC normalized, covering stack traces/error codes and colloquial small code edits). Low-signal or near-boundary prompts report `ambiguous: true` with lowered `confidence`, long unclassified prompts lift to `low`, and `route auto` supports `--min-tier` and `--escalate-ambiguous`.
-- **Locked lessons:** `learning lock <id>` moves a lesson to `data/memory/locked/` (`locked: true`, exempt from temporal decay, and shadowed unlocked copies are flagged in `selfcheck`/`insight`). List them with `learning locked`; rewrites, archive, supersede, and promote remain blocked by default. Unlocking is fail-closed and requires `THE_CORE_ALLOW_UNLOCK=1` plus `--confirm-unlock <id>` and `--reason`.
+- **Heuristic routing:** Load tier and `workloadRole` come from EN/VI regex heuristics (Unicode NFC normalized); unusual phrasing can still be misclassified, so pass `--min-tier`, `--escalate-ambiguous`, or an explicit tier when it matters.
+- **Fail-closed locked lessons:** Once locked (`learning lock <id>`), rewrites, `archive`, `supersede`, and `promote` are blocked by default until explicitly unlocked via `THE_CORE_ALLOW_UNLOCK=1`.
 
 ## 3-Layer Boundary
 
@@ -76,6 +76,8 @@ No background daemon, chat bot, cron scheduler, or HTTP proxy/gateway lives insi
 ## 2D routing: load tier × `workloadRole`
 
 `route auto` also returns a `workloadRole` (`system_architect`, `deep_architect`, `deep_audit`, `agentic_coding`, `ops_diagnostic`, `targeted_edit`, `fast_triage`) and `preferredCapabilities`, which favour a suitable model group within the tier. Override with `--preferred-capabilities a,b`. A specialty-based sample lives in `config/routing.specialty.example.json` (`claude`/`codex` groups are disabled by default; set real model names in `config/routing.local.json`).
+
+Prompts are normalized to Unicode NFC (so Vietnamese typed on macOS/iOS classifies identically) with expanded recognition for stack traces/error codes and colloquial small code edits; low-signal or near-boundary prompts return `ambiguous: true` with lowered `confidence`, long unclassified prompts lift to `low`, and `route auto` supports `--min-tier` / `--escalate-ambiguous`.
 
 ## Example Config
 

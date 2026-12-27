@@ -25,7 +25,7 @@ Cấu hình ưu tiên capability trong `config/routing.local.json` (`routing.cap
 
 - **Markdown SSOT + Tìm kiếm FTS5 rebuild được:** Bài học lưu dạng Markdown thuần (`data/memory/<id>.md`) kèm điểm quan trọng, **phân tách phạm vi `scope`** (`global` hoặc `project:<slug>`), **temporal decay** (tự giảm nhẹ trọng số theo thời gian) và **reinforcement** (tăng điểm khi tái xác thực), lập chỉ mục `node:sqlite` FTS5 (BM25) có escape an toàn cùng fallback SQL `LIKE`. Chỉ mục SQLite rebuild được 100% từ Markdown.
 - **Kiến trúc Dual-Memory:** **the Core** chỉ giữ tri thức kỹ thuật/code đã kiểm chứng (tách theo project để `skills propose` không gom nhầm xuyên repo). Khi ghép với **the Assistant**, thói quen cá nhân, `MEMORY.md` và tìm kiếm hội thoại cũ (FTS5 recall) nằm hoàn toàn riêng ở **the Assistant** (`~/.the-assistant/`).
-- **Vòng đời bài học rõ ràng:** Trạng thái `active`, `archived`, `superseded`, `promoted_to_skill` — không bao giờ xóa cứng âm thầm.
+- **Vòng đời bài học rõ ràng & Khoá bài học:** Trạng thái `active`, `archived`, `superseded`, `promoted_to_skill` — không bao giờ xóa cứng âm thầm. `learning lock <id>` chuyển bài học quan trọng sang `data/memory/locked/` (`locked: true`, miễn temporal decay, cảnh báo file trùng bị che trong `selfcheck`/`insight`), liệt kê qua `learning locked`, và mở khoá fail-closed chỉ khi bật rõ `THE_CORE_ALLOW_UNLOCK=1` kèm `--confirm-unlock <id>` và `--reason`.
 - **Quy trình đề xuất Skill Candidate:** Gom các bài học active đã xác thực thành bản nháp `SKILL.md` (`skills propose`), theo dõi duyệt (`pending` / `approved` / `rejected`) kèm permission gate nghiêm ngặt.
 - **Trích xuất Hot-Repo Radar:** Quét chỉ-đọc các chủ đề mã nguồn mở cấu hình sẵn, khử độc nội dung README không tin cậy (chặn prompt injection/lộ secret) và xuất ứng viên học tập có cấu trúc.
 - **Phân bậc tải 16 chiều, Chọn model dự phòng & Chia bậc tải:** Chấm điểm prompt EN/VI trên 16 chiều định sẵn (`loadLevel: NHE | VUA | NANG`, `category`), ánh xạ bậc tải (`fast` / `low` / `medium` / `high`) sang nhóm model kèm dự phòng nội nhóm (`excludeModels`, `requiredCapabilities`, `fallbackCandidates`), lập kế hoạch tách pha `Architect -> Worker` 0-token (`route decompose`), và bảo vệ tài khoản bằng circuit breaker `CLOSED -> OPEN -> HALF_OPEN` tách riêng cooldown ngắn `429` với khóa dài `quota_exhausted`.
@@ -45,8 +45,8 @@ Cấu hình ưu tiên capability trong `config/routing.local.json` (`routing.cap
 - **Thiết lập ban đầu cho điều phối từ xa:** Dùng lẻ **the Core** rất nhanh, nhưng bật **the Assistant** từ xa đòi hỏi bot/guild Discord, allowlist user ID, harden systemd/env (và cấu hình thêm agent/token nếu bật Fleet).
 - **Tối ưu cho 1 người / nhóm nhỏ:** Dùng Markdown + SQLite cục bộ, không hướng tới dịch vụ cloud đa người thuê hay pipeline no-code.
 - **Bộ nhớ vẫn cần kỷ luật bảo trì:** Dù `scope` theo project, Dual-Memory và temporal decay đã giảm đáng kể nhiễu xuyên dự án, vẫn cần định kỳ `archive` / `supersede` / `promote` bài học và giữ `MEMORY.md` gọn nhẹ.
-- **Định tuyến heuristic:** bậc tải và `workloadRole` suy ra từ regex EN/VI (đã chuẩn hóa Unicode NFC, mở rộng nhận diện stack trace/mã lỗi và sửa code nhỏ). Khi thiếu tín hiệu hoặc gần ngưỡng, kết quả trả `ambiguous: true` với `confidence` hạ thấp; prompt dài không khớp tín hiệu được nâng lên `low`, và `route auto` hỗ trợ `--min-tier` / `--escalate-ambiguous`.
-- **Khoá bài học:** `learning lock <id>` chuyển bài học sang `data/memory/locked/` (đánh dấu `locked: true`, miễn temporal decay, và cảnh báo file trùng bị che bởi bản khoá trong `selfcheck`/`insight`). Liệt kê bằng `learning locked`; mặc định từ chối mọi thao tác sửa/archive/supersede/promote. Mở khoá chỉ khi bật rõ `THE_CORE_ALLOW_UNLOCK=1` kèm `--confirm-unlock <id>` và `--reason`.
+- **Định tuyến heuristic:** Bậc tải và `workloadRole` suy ra từ regex EN/VI (đã chuẩn hóa Unicode NFC); cách diễn đạt lạ vẫn có thể chọn sai, nên khi quan trọng hãy ép bằng `--min-tier`, `--escalate-ambiguous` hoặc chỉ định thẳng tier.
+- **Bài học đã khoá mặc định bất biến:** Sau khi khoá (`learning lock <id>`), mọi thao tác sửa/`archive`/`supersede`/`promote` đều bị chặn fail-closed cho tới khi mở khoá tường minh (`THE_CORE_ALLOW_UNLOCK=1`).
 
 ## Ranh giới 3 lớp
 
@@ -76,6 +76,8 @@ Không dựng daemon nền, chat bot, cron hay HTTP proxy/gateway bên trong `sr
 ## Định tuyến 2 chiều: bậc tải × `workloadRole`
 
 `route auto` trả thêm `workloadRole` (`system_architect`, `deep_architect`, `deep_audit`, `agentic_coding`, `ops_diagnostic`, `targeted_edit`, `fast_triage`) và `preferredCapabilities` để ưu tiên nhóm model phù hợp trong cùng bậc tải. Có thể ép bằng `--preferred-capabilities a,b`. Mẫu cấu hình theo chuyên môn: `config/routing.specialty.example.json` (các nhóm `claude`/`codex` mặc định tắt; cần thay tên model trong `config/routing.local.json`).
+
+Prompt được chuẩn hóa Unicode NFC (nhất quán cả tiếng Việt từ macOS/iOS) và mở rộng nhận diện stack trace/mã lỗi lẫn sửa code nhỏ; khi thiếu tín hiệu hoặc gần ngưỡng, kết quả trả `ambiguous: true` với `confidence` hạ thấp, prompt dài không khớp tín hiệu được nâng lên `low`, và `route auto` hỗ trợ `--min-tier` / `--escalate-ambiguous`.
 
 ## Cấu hình mẫu
 
