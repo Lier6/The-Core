@@ -104,8 +104,8 @@ function printHelp(): void {
 
 Usage:
   node bin/the-core.ts config validate [--config <path>] [--json]
-  node bin/the-core.ts route <fast|low|medium|high> [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--provider <p>] [--model <m>] [--profile <id>] [--dry-run] [--json]
-  node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--provider <p>] [--model <m>] [--profile <id>] [--dry-run] [--json]
+  node bin/the-core.ts route <fast|low|medium|high> [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--provider <p>] [--provider-headroom <p=percent,...>] [--model <m>] [--profile <id>] [--dry-run] [--json]
+  node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--provider <p>] [--provider-headroom <p=percent,...>] [--model <m>] [--profile <id>] [--dry-run] [--json]
   node bin/the-core.ts route decompose (--prompt <text> | --stdin) [--json]
   node bin/the-core.ts memory add --title <title> --content <text> [--tags a,b] [--verified] [--root <dir>] [--json]
   node bin/the-core.ts memory search <query> [--root <dir>] [--limit <n>] [--include-archived|--include-history] [--compact] [--max-chars <n>] [--json]
@@ -398,7 +398,7 @@ function cmdRoute(args: string[]): number {
   const isDecompose = tierRaw === 'decompose';
   if (!tierRaw || (!isAuto && !isDecompose && !(TIER_NAMES as readonly string[]).includes(tierRaw))) {
     throw new CliUsageError(
-      `Usage: node bin/the-core.ts route <${TIER_NAMES.join('|')}|auto|decompose> [--prompt <text> | --stdin] [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--provider <p>] [--model <m>] [--profile <id>] [--dry-run] [--json]`,
+      `Usage: node bin/the-core.ts route <${TIER_NAMES.join('|')}|auto|decompose> [--prompt <text> | --stdin] [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--capability-mode <tier_first|capability_first>] [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--provider <p>] [--provider-headroom <p=percent,...>] [--model <m>] [--profile <id>] [--dry-run] [--json]`,
     );
   }
   const rest = args.slice(1);
@@ -455,7 +455,7 @@ function cmdRoute(args: string[]): number {
     }
     if (promptFlag === undefined && !useStdin) {
       throw new CliUsageError(
-        'Usage: node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--provider <p>] [--model <m>] [--profile <id>] [--json]',
+        'Usage: node bin/the-core.ts route auto (--prompt <text> | --stdin) [--config <path>] [--breaker-db <path>] [--exclude-groups <g1,g2,...>] [--exclude-models <m1,m2,...>] [--capabilities <c1,c2,...>] [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--provider <p>] [--provider-headroom <p=percent,...>] [--model <m>] [--profile <id>] [--json]',
       );
     }
     const rawPrompt = useStdin ? fs.readFileSync(0, 'utf8') : promptFlag!;
@@ -509,6 +509,14 @@ function cmdRoute(args: string[]): number {
   const preferredProvider = getFlagValue(rest, '--provider');
   const preferredModel = getFlagValue(rest, '--model');
   const profile = getFlagValue(rest, '--profile');
+
+  const headroomPairs = getRepeatedCsvFlagValues(rest, '--provider-headroom').map((pair) => {
+    const match = /^([\w.-]+)=(\d{1,3}(?:\.\d+)?)$/.exec(pair);
+    if (!match || Number(match[2]) > 100) {
+      throw new CliUsageError(`Invalid --provider-headroom "${pair}". Expected provider=percent, 0-100.`);
+    }
+    return [match[1]!, Number(match[2])] as const;
+  });
 
   const store = new RoutingConfigStore({ configPath });
   let breaker: GroupCircuitBreaker | undefined;
@@ -599,6 +607,7 @@ function cmdRoute(args: string[]): number {
       tier,
       ...(preferredModel ? { preferredModel } : {}),
       ...(preferredProvider ? { preferredProvider } : {}),
+      ...(headroomPairs.length > 0 ? { providerHeadroom: Object.fromEntries(headroomPairs) } : {}),
       ...(profile ? { profile } : {}),
       ...(inferredCapabilities.length > 0 ? { requiredCapabilities: inferredCapabilities } : {}),
       ...(effectivePreferredCapabilities.length > 0

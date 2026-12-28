@@ -48,7 +48,7 @@ Prefer to let your AI CLI (`agy`, `claude`, or `codex`) do it? Paste the one pro
 
 ```bash
 node bin/the-core.ts config validate --json
-node bin/the-core.ts route auto --prompt "..." [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--dry-run] --json
+node bin/the-core.ts route auto --prompt "..." [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--provider-headroom <cli=%,...>] [--dry-run] --json
 node bin/the-core.ts route decompose --prompt "..." --json
 ```
 
@@ -109,6 +109,8 @@ Copy this ready-made preset straight to `config/routing.local.json` instead of e
 | `medium` | `orchestrator-neon` → `claude-sonnet` *(opt-in)* → `neon-coding` → `light-ops` | Multi-file feature work & tests |
 | `low` | `light-ops` (`gemini-helium-medium`) → `claude-sonnet` *(opt-in)* → `fast-triage` | Targeted edits, ops checks, config tweaks |
 | `fast` | `fast-triage` (`gemini-helium-low`) → `light-ops` → `claude-sonnet` *(opt-in, delegated Haiku only)* | Triage, log compression, quick lookups |
+
+> **Balancing by quota left:** pass `--provider-headroom agy-cli=15,claude-cli=60` (percent left) to `route` and, within a load tier, the core weighs capability fit against quota: a CLI below 20% goes last, otherwise the one with more left gets a bonus. Quota counts in 25% steps, so work does not bounce between CLIs. **The Assistant** passes this for you; without it, the order in the table applies.
 
 > **How auto-updating works:** `the-core` stays a pure offline JSON router (it does not call `agy models` itself). Once family names are in `config/routing.local.json`, **the Assistant** (`src/adapters/agy-model-resolver.ts`) automatically matches new version numbers from `agy models` across releases, and Claude short aliases (`opus`/`sonnet`/`haiku`) follow the latest release automatically.
 

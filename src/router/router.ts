@@ -24,6 +24,8 @@ export interface RouteRequest {
   preferredCapabilities?: readonly string[];
   capabilityMode?: CapabilityMode;
   allowCrossTierFallback?: boolean;
+  /** Quota left per provider, in percent. Work then moves toward the provider with more left. */
+  providerHeadroom?: Readonly<Record<string, number>>;
   dryRun?: boolean;
   excludeGroups?: readonly string[];
   excludeModels?: readonly string[];
@@ -144,6 +146,17 @@ function scorePreferredCapabilities(
     }
   }
   return { matches, score };
+}
+
+/** Below this, a provider is only used when nothing else in the tier can take the task. */
+export const LOW_HEADROOM_PERCENT = 20;
+
+/**
+ * Quota in coarse steps (0, 0.25, 0.5, 0.75), so small changes never flip a thread between CLIs.
+ * An unknown provider counts as half full.
+ */
+function headroomLevel(percent: number | undefined): number {
+  return percent === undefined ? 0.5 : Math.min(0.75, Math.floor(percent / 25) * 0.25);
 }
 
 function orderedEligibleModelsForGroup(
@@ -274,6 +287,15 @@ export class DynamicRouter {
       req.capabilityMode ?? config.routing?.capabilityMode ?? DEFAULT_CAPABILITY_MODE;
     const preferredModelTrimmed = req.preferredModel?.trim() || undefined;
     const preferredProviderLower = req.preferredProvider?.trim().toLowerCase() || undefined;
+
+    const headroom = req.providerHeadroom
+      ? new Map(Object.entries(req.providerHeadroom).map(([k, v]) => [k.trim().toLowerCase(), v]))
+      : undefined;
+    const quotaOf = (slot: { group: ModelGroupConfig }): number | undefined =>
+      headroom?.get(slot.group.provider.toLowerCase());
+    const quotaIsLow = (slot: { group: ModelGroupConfig }): boolean =>
+      (quotaOf(slot) ?? 100) < LOW_HEADROOM_PERCENT;
+    const maxCapScore = (preferredCapsLower.length * (preferredCapsLower.length + 1)) / 2 || 1;
 
     const attemptedGroups: string[] = [];
     const retryWaits: number[] = [];
@@ -438,6 +460,15 @@ export class DynamicRouter {
         if (a.tIdx !== b.tIdx) return a.tIdx - b.tIdx;
         if (a.capMatched !== b.capMatched) return a.capMatched ? -1 : 1;
       }
+      if (headroom) {
+        if (quotaIsLow(a) !== quotaIsLow(b)) return quotaIsLow(a) ? 1 : -1;
+        // Capability fit (0-1) and quota left (0-0.75) weigh in together.
+        const rank = (slot: EvaluatedSlot): number =>
+          slot.preferredCapScore / maxCapScore + headroomLevel(quotaOf(slot));
+        const diff = rank(b) - rank(a);
+        if (Math.abs(diff) > 1e-9) return diff;
+        return a.gIdx - b.gIdx;
+      }
       if (a.preferredCapScore !== b.preferredCapScore) {
         return b.preferredCapScore - a.preferredCapScore;
       }
@@ -508,6 +539,9 @@ export class DynamicRouter {
     }
     if (requiredCapsLower.size > 0 && !winner.capMatched) {
       reasons.push('capability degraded fallback');
+    }
+    if (headroom && headroom.size > 0) {
+      reasons.push(`quota left ${[...headroom].map(([p, v]) => `${p}=${Math.round(v)}%`).join(', ')}`);
     }
     if (winner.isProbe) {
       reasons.push('HALF_OPEN probe');

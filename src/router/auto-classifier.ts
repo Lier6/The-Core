@@ -331,6 +331,19 @@ function maxTier(a: TierName, b: TierName): TierName {
 const DEBUG_SYMPTOM_RE =
   /\b(?:crashes|crashed|crashing|hangs?|frozen|freezing)\b|\bfind out why\b|\bstack ?trace\b|\b(?:TypeError|ReferenceError|SyntaxError|RangeError|URIError|EvalError|UnhandledPromiseRejection|AssertionError|Traceback|Segmentation fault|SIGSYS|SIGSEGV|OOM|ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|EADDRINUSE)\b|\bexit code\s+[1-9]\d*\b|\bHTTP\s*5\d\d\b|\b(?:doesn'?t|does not|not)\s+work(?:ing)?\b|\bthrows?\s+(?:an?\s+)?error\b|không\s+chạy(?:\s+được)?|\bkhong\s+chay(?:\s+duoc)?\b|chạy\s+không\s+ra|\bchay\s+khong\s+ra\b|không\s+hoạt\s+động|\bkhong\s+hoat\s+dong\b|không\s+phản\s+hồi|\bkhong\s+phan\s+hoi\b|bị\s+(?:crash|treo|lỗi|sập|văng|đơ|kẹt|lệch)|\bbi\s+(?:crash|treo|loi|sap|vang|do|ket|lech)\b|tìm nguyên nhân|\btim nguyen nhan\b|báo lỗi|\bbao loi\b|sửa\s+lỗi|\bsua\s+loi\b/iu;
 
+/** Slowness needs investigation just like a crash does. */
+const PERF_SYMPTOM_RE =
+  /(?:load|tải|chạy|web|app|trang|query|truy vấn|bot|server|máy|phản hồi)[^.\n]{0,40}(?<![\p{L}\p{N}_])(?:chậm|lag|giật)(?![\p{L}\p{N}_])|\b(?:load|chay|web|app|trang|query|bot|server|may)\b[^.\n]{0,40}\b(?:cham|lag|giat)\b|\b(?:is|are|runs?|loads?|loading|too|very|so)\s+(?:\w+\s+)?slow(?:ly)?\b/iu;
+
+/** Building something new for users: more than a one-spot edit. */
+const FEATURE_REQUEST_RE =
+  /(?<![\p{L}\p{N}_])(?:thêm|làm|tạo|xây|viết)\s+(?:(?:cho|mình|giúp|một|1|cái|các|mấy|lại|luôn)\s+){0,3}(?:tính năng|chức năng|nút|trang|màn hình|form|api|endpoint|lệnh|bot)(?![\p{L}\p{N}_])|\b(?:them|lam|tao|xay|viet)\s+(?:(?:cho|minh|giup|mot|1|cai|cac)\s+){0,3}(?:tinh nang|chuc nang|nut|trang|man hinh|form|api|endpoint|lenh|bot)\b|\b(?:add|build|create|implement)\s+(?:(?:a|an|the|new|some)\s+){0,2}(?:\w+\s+){0,2}(?:feature|button|page|screen|form|endpoint|command|bot)s?\b/iu;
+
+const GIT_OPS_RE = /\b(?:commit|push|merge|rebase|deploy|pull request|tạo pr|tao pr)\b/iu;
+const VISUAL_TWEAK_RE = /(?<![\p{L}\p{N}_])đổi\s+(?:màu|chữ|font|icon|logo|cỡ|tiêu đề|nội dung)|\bdoi\s+(?:mau|chu|font|icon|logo|co|tieu de|noi dung)\b|\bchange\s+(?:the\s+)?(?:\w+\s+){0,2}(?:colou?r|font|icon|logo|text|title|label)\b/iu;
+/** "tell me more" is a question, not an edit. */
+const ASK_MORE_RE = /(?:biết|nói|hỏi|kể|giải thích|tìm hiểu)\s+thêm/giu;
+
 /** Small code requests (rename, write a function) that should not stay on fast. */
 const SMALL_CODE_REQUEST_RE =
   /\brename\b|đổi tên (?:biến|hàm|file|class)|\bdoi ten (?:bien|ham|file|class)\b|\bwrite\s+(?:a\s+|an\s+)?(?:\w+\s+)?(?:function|script|class)\b|viết (?:hàm|script)|\bviet (?:ham|script)\b|viết\s+(?:(?:giúp|giùm|cho\s+(?:mình|tôi))\s+)?(?:đoạn\s+)?(?:hàm|script|code|regex|query|sql|test|class)|\bviet\s+(?:(?:giup|gium)\s+)?(?:doan\s+)?(?:ham|script|code|regex|query|sql|test|class)\b|(?:tách|gộp|chuyển)\s+(?:hàm|file|tệp|module|class|đoạn\s+code)|\b(?:tach|gop|chuyen)\s+(?:ham|file|module|class)\b|\b(?:extract|convert|inline|split)\s+(?:(?:this|the|a|an)\s+)?(?:function|method|helper|file|script|class|module|component)\b|\b(?:fix|clean\s+up|simplify|refactor|optimi[sz]e)\s+(?:this|the|that|my)\s+\w+|tối\s+ưu|\btoi\s+uu\b|ưu\s+h(?:óa|oá)|\buu\s+hoa\b|chỉnh\s+lại|\bchinh\s+lai\b|sửa\s+(?:lại|giúp|giùm|chỗ)|\bsua\s+(?:lai|giup|gium|cho)\b/iu;
@@ -781,7 +794,7 @@ export function classifyPromptForTier(
   } else if (
     (recommendedTier === 'fast' || recommendedTier === 'low') &&
     !isTypoOnly &&
-    DEBUG_SYMPTOM_RE.test(lower)
+    (DEBUG_SYMPTOM_RE.test(lower) || PERF_SYMPTOM_RE.test(lower))
   ) {
     recommendedTier = 'medium';
     floorRule = 'floor:debug_symptom';
@@ -795,6 +808,21 @@ export function classifyPromptForTier(
     floorRule = 'floor:detailed_plan';
     signals.push(floorRule);
   } else if (
+    (recommendedTier === 'fast' || recommendedTier === 'low') &&
+    FEATURE_REQUEST_RE.test(lower)
+  ) {
+    recommendedTier = 'medium';
+    floorRule = 'floor:feature_request';
+    signals.push(floorRule);
+  } else if (
+    (recommendedTier === 'fast' || recommendedTier === 'low') &&
+    reasoningHitCount >= 1 &&
+    questionHitCount >= 1
+  ) {
+    recommendedTier = 'medium';
+    floorRule = 'floor:design_question';
+    signals.push(floorRule);
+  } else if (
     recommendedTier === 'fast' &&
     !isTypoOnly &&
     imperativeHitCount >= 1 &&
@@ -806,6 +834,17 @@ export function classifyPromptForTier(
   } else if (recommendedTier === 'fast' && !isTypoOnly && SMALL_CODE_REQUEST_RE.test(lower)) {
     recommendedTier = 'low';
     floorRule = 'floor:small_code_request';
+    signals.push(floorRule);
+  } else if (
+    recommendedTier === 'fast' &&
+    !isTypoOnly &&
+    simpleHitCount === 0 &&
+    (GIT_OPS_RE.test(lower) ||
+      VISUAL_TWEAK_RE.test(lower) ||
+      countPatternHits(lower.replace(ASK_MORE_RE, ' '), IMPERATIVE_PATTERNS) >= 1)
+  ) {
+    recommendedTier = 'low';
+    floorRule = 'floor:plain_edit';
     signals.push(floorRule);
   } else if (recommendedTier === 'fast' && opsDiagnosticHitCount >= 1) {
     recommendedTier = 'low';
