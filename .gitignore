@@ -8,6 +8,7 @@ data/*.sqlite-shm
 data/memory/*.sqlite
 data/memory/*.sqlite-wal
 data/memory/*.sqlite-shm
+data/memory/maintenance.json
 data/breaker*.sqlite
 data/breaker*.sqlite-wal
 data/breaker*.sqlite-shm

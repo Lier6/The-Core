@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { DEFAULT_STALE_DAYS, maintainMemory } from '../src/memory/maintain.ts';
+import { DEFAULT_STALE_DAYS, maintainMemory, undoMaintenance } from '../src/memory/maintain.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { GroupCircuitBreaker } from '../src/circuit-breaker/index.ts';
@@ -110,6 +110,7 @@ Usage:
   node bin/the-core.ts memory add --title <title> --content <text> [--tags a,b] [--verified] [--root <dir>] [--json]
   node bin/the-core.ts memory search <query> [--root <dir>] [--limit <n>] [--include-archived|--include-history] [--compact] [--max-chars <n>] [--json]
   node bin/the-core.ts memory rebuild [--root <dir>] [--json]
+  node bin/the-core.ts memory maintain [--apply | --undo] [--stale-days <n>] [--root <dir>] [--json]
   node bin/the-core.ts learning record --title <title> --content <text> [--tags a,b] [--verified] [--id <id>] [--source <src>] [--root <dir>] [--json]
   node bin/the-core.ts learning lock <id> [--id <id>] [--root <dir>] [--json]
   node bin/the-core.ts learning locked [--root <dir>] [--limit <n>] [--json]
@@ -794,6 +795,22 @@ function cmdMemory(args: string[]): number {
         console.log(
           `REBUILT indexed=${safeRes.indexedCount} skipped=${safeRes.skippedFiles.length}`,
         );
+      }
+      return 0;
+    }
+
+    if (sub === 'maintain' && rest.includes('--undo')) {
+      if (rest.includes('--apply')) throw new CliUsageError('Use either --apply or --undo.');
+      const res = undoMaintenance(store);
+      const safeRes = redactDiagnosticUnknown({ ok: true, ...res }) as typeof res & { ok: boolean };
+      if (asJson) {
+        console.log(JSON.stringify(safeRes, null, 2));
+      } else if (!safeRes.undone) {
+        console.log('NOTHING_TO_UNDO');
+      } else {
+        console.log(`UNDONE run=${safeRes.runId} restored=${safeRes.restored.length} skipped=${safeRes.skipped.length}`);
+        for (const item of safeRes.restored) console.log(`- active ${item.id}: ${item.title}`);
+        for (const item of safeRes.skipped) console.log(`- skipped (${item.reason}) ${item.id}: ${item.title}`);
       }
       return 0;
     }

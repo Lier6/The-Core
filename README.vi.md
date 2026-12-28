@@ -59,6 +59,7 @@ node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verif
 node bin/the-core.ts memory search "stream-json" [--compact] [--max-chars <n>] --json
 node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts memory maintain [--apply] [--stale-days <n>=180] --json  # gộp bài trùng, lưu kho bài cũ chưa xác minh (mặc định chỉ xem trước)
+node bin/the-core.ts memory maintain --undo --json  # hoàn tác lần dọn gần nhất; bài đã đưa về sẽ không bị dọn lại
 node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
 node bin/the-core.ts learning lock <id> --json
 node bin/the-core.ts learning locked --json
