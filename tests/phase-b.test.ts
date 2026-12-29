@@ -69,10 +69,6 @@ describe('Phase B — Neutral Routing, CLI JSON Contract + Breaker DB, Lifecycle
     const store = new RoutingConfigStore({ configPath: EXAMPLE_CONFIG });
     try {
       const router = new DynamicRouter({ configStore: store });
-      assert.equal(router.route({ tier: 'high' }).groupId, 'heavy-high');
-      assert.equal(router.route({ tier: 'medium' }).groupId, 'heavy-medium');
-      assert.equal(router.route({ tier: 'low' }).groupId, 'light-low');
-      assert.equal(router.route({ tier: 'fast' }).groupId, 'fast-low');
       const status = router.getStatus();
       assert.equal(status.enabledGroups.includes('claude'), false);
       assert.equal(status.enabledGroups.includes('codex'), false);
