@@ -165,6 +165,15 @@ describe('Skill candidates engine and promoted_to_skill lifecycle', () => {
     assert.equal(second.skipped.length, 1);
     assert.equal(second.skipped[0].reason, 'unchanged');
 
+    // A pending candidate written with an older description is refreshed once, lessons unchanged
+    const meta = JSON.parse(fs.readFileSync(first.created[0].metaPath, 'utf8'));
+    fs.writeFileSync(first.created[0].metaPath, JSON.stringify({ ...meta, description: 'old text' }));
+    const refreshed = proposeSkillCandidates({ rootDir });
+    assert.equal(refreshed.updated.length, 1);
+    assert.match(refreshed.updated[0].description, /^Cloudflare: Add time-leading/);
+    assert.equal(refreshed.updated[0].fingerprint, first.created[0].fingerprint);
+    assert.equal(proposeSkillCandidates({ rootDir }).unchanged.length, 1);
+
     // Backward-compatible --lang en produces English headings and updates cleanly
     const english = proposeSkillCandidates({ rootDir, lang: 'en', includeContent: true });
     assert.equal(english.updated.length, 1);
@@ -231,6 +240,12 @@ describe('Skill candidates engine and promoted_to_skill lifecycle', () => {
     assert.equal(afterReject.created.length, 0);
     assert.equal(afterReject.updated.length, 0);
     assert.equal(afterReject.skipped[0]?.reason, 'previously_rejected');
+
+    // A new description alone does not reopen a rejected candidate
+    const meta = JSON.parse(fs.readFileSync(res.created[0].metaPath, 'utf8'));
+    fs.writeFileSync(res.created[0].metaPath, JSON.stringify({ ...meta, description: 'old text' }));
+    const stillRejected = proposeSkillCandidates({ rootDir, lessonIds: ['fastify-role-gate'], slug: 'fastify-host-gate' });
+    assert.equal(stillRejected.skipped[0]?.reason, 'previously_rejected');
 
     // --force overrides previously_rejected
     const forced = proposeSkillCandidates({

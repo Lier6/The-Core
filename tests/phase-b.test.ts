@@ -65,7 +65,7 @@ describe('Phase B — Neutral Routing, CLI JSON Contract + Breaker DB, Lifecycle
     assert.ok(insight.routing.disabledGroups.includes('claude'));
     assert.ok(insight.routing.disabledGroups.includes('codex'));
 
-    // Ensure claude/codex never affect default routing across all 4 tiers
+    // claude/codex stay out of the enabled groups; per-tier routing is covered by config-router.test.ts
     const store = new RoutingConfigStore({ configPath: EXAMPLE_CONFIG });
     try {
       const router = new DynamicRouter({ configStore: store });

@@ -880,7 +880,9 @@ export function proposeSkillCandidates(
       : null;
 
     const existingLang: SkillCandidateLang = existing?.lang ?? 'en';
-    if (existing && existing.fingerprint === fingerprint && existingLang === lang && !force) {
+    // Renamed lessons or a new description format refresh a pending candidate; decided ones stay decided.
+    const redescribed = existing?.status === 'pending' && existing.description !== description;
+    if (existing && existing.fingerprint === fingerprint && existingLang === lang && !redescribed && !force) {
       const reason =
         existing.status === 'approved'
           ? 'already_approved'

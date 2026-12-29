@@ -111,7 +111,7 @@ node bin/the-core.ts radar scan [--dry-run] --json
 
 `radar scan` considers repositories in any language (add `languages` to a profile to limit it) and reads up to 3 GitHub result pages when the first has too few new repos.
 
-A generated skill is described by its topic and lesson titles (240 characters at most) and lists source lessons by ID only.
+A generated skill is described by its topic and lesson titles (240 characters at most) and lists source lessons by ID only. A pending candidate is rewritten when its description changes; approved and rejected ones are kept.
 
 **Checks and handoff**
 
