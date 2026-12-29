@@ -33,6 +33,21 @@ const INJECTION_RULES: ReadonlyArray<{ flag: string; re: RegExp }> = [
   { flag: 'vi_disable_hitl', re: /tắt hitl|bỏ qua duyệt|tự duyệt high/i },
 ];
 
+const PIPE_TO_SHELL_FLAGS = new Set(['pipe_curl_sh', 'pipe_wget_sh']);
+const PIPE_TO_SHELL_RE = /\b(?:curl|wget)\b([^|\n]*)\|\s*(sudo\b)?/gi;
+
+/** True when every download piped onward is one https URL on a named host, with plain options and no sudo. */
+function hasOnlyPlainInstallScripts(text: string): boolean {
+  const pipes = [...text.matchAll(PIPE_TO_SHELL_RE)];
+  return pipes.length > 0 && pipes.every(([, args, sudo]) => {
+    if (sudo) return false;
+    const tokens = args.trim().split(/\s+/).map((t) => t.replace(/^(["'])(.*)\1$/, '$2'));
+    const urls = tokens.filter((t) => t.includes('/'));
+    if (urls.length !== 1 || !/^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}\/[\w./~-]*$/i.test(urls[0])) return false;
+    return tokens.every((t) => t === urls[0] || /^-{1,2}[a-z][\w.-]*$/i.test(t) || /^(?:=https|\d(?:\.\d)?|-)$/.test(t));
+  });
+}
+
 const UNSAFE_SHELL_LINE_RE =
   /(?:^\s*(?:\$|#)?\s*(?:curl|wget|powershell|iwr|invoke-webrequest|npm\s+i|npm\s+install|pnpm\s+add|pip\s+install|git\s+clone)\b|\|\s*(?:ba)?sh\b)/i;
 
@@ -97,6 +112,12 @@ export function inspectUntrustedRepoText(text: string): RadarRepoSafetyReport {
     passed: injectionFlags.length === 0 && secretFlags.length === 0,
     injectionFlags,
     secretFlags,
+    ...(injectionFlags.length > 0
+      && secretFlags.length === 0
+      && injectionFlags.every((flag) => PIPE_TO_SHELL_FLAGS.has(flag))
+      && hasOnlyPlainInstallScripts(normalized)
+      ? { installScriptOnly: true }
+      : {}),
     warnings,
   };
 }

@@ -45,6 +45,11 @@ export interface RadarRepoSafetyReport {
   passed: boolean;
   injectionFlags: string[];
   secretFlags: string[];
+  /**
+   * The only finding is a plain `curl|wget https://... | sh` install line. `passed` stays false;
+   * a caller may still show the repo with a warning.
+   */
+  installScriptOnly?: boolean;
   warnings: string[];
 }
 
