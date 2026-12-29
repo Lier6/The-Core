@@ -25,6 +25,9 @@ import type {
   RadarTopicProfile,
 } from './types.ts';
 
+// 50 results are about 280 KB; 100 would not fit in MAX_SEARCH_RESPONSE_BYTES.
+const SEARCH_PAGE_SIZE = 50;
+const MAX_SEARCH_PAGES = 3;
 const MAX_SEARCH_RESPONSE_BYTES = 512 * 1024;
 const MAX_README_RESPONSE_BYTES = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -146,6 +149,13 @@ function matchesProfileOffline(raw: RadarRepoRaw, profile: RadarTopicProfile): b
     if (kw.trim() && corpus.includes(kw.trim().toLowerCase())) return true;
   }
   return false;
+}
+
+/** Repos without a detected language are kept: GitHub leaves it empty for docs-heavy projects. */
+function matchesProfileLanguage(raw: RadarRepoRaw, profile: RadarTopicProfile): boolean {
+  const language = raw.language?.trim().toLowerCase();
+  if (!language || !profile.languages?.length) return true;
+  return profile.languages.some((l) => l.toLowerCase() === language);
 }
 
 function sanitizeGitHubUrl(url: string, repoFullName: string): string {
@@ -280,6 +290,12 @@ export async function scanHotRepos(options: RadarScanOptions): Promise<RadarScan
   const seenPath = resolveSeenFilePath(rootDir);
   const seenState = readSeenState(seenPath, config.seenTtlDays, nowMs);
   const excludeSet = new Set(config.excludeRepos.map((r) => r.toLowerCase()));
+  const isExcluded = (raw: RadarRepoRaw): boolean =>
+    excludeSet.has(raw.full_name.toLowerCase())
+    || (config.excludeArchived && Boolean(raw.archived))
+    || (config.excludeForks && Boolean(raw.fork))
+    || raw.stargazers_count < minStars;
+  const isSeen = (key: string): boolean => !includeSeen && Boolean(seenState.repos[key]);
   const warnings: string[] = [];
   const aggregates = new Map<string, CandidateAggregate>();
   const fixtureReadmes = new Map<string, string>();
@@ -310,7 +326,7 @@ export async function scanHotRepos(options: RadarScanOptions): Promise<RadarScan
     for (const raw of fixture.repos) {
       if (!raw || typeof raw.full_name !== 'string' || !raw.full_name.includes('/')) continue;
       candidatesEvaluated++;
-      const matched = activeProfiles.filter((p) => matchesProfileOffline(raw, p)).map((p) => p.id);
+      const matched = activeProfiles.filter((p) => matchesProfileOffline(raw, p) && matchesProfileLanguage(raw, p)).map((p) => p.id);
       if (matched.length === 0) continue;
       const key = raw.full_name.toLowerCase();
       const existing = aggregates.get(key);
@@ -329,41 +345,45 @@ export async function scanHotRepos(options: RadarScanOptions): Promise<RadarScan
 
     for (const profile of activeProfiles) {
       const q = buildSearchQuery(profile, config, pushedSince, minStars);
-      const url = `${config.apiBaseUrl}/search/repositories?q=${encodeURIComponent(q)}&sort=stars&order=desc&per_page=${Math.min(20, Math.max(limit * 2, 10))}`;
-      try {
-        const res = await fetchBoundedText(fetchImpl, url, headers, timeoutMs, MAX_SEARCH_RESPONSE_BYTES);
-        if (res.status === 403 || res.status === 429) {
-          const warn = formatRateLimitWarning(profile.id, res.status, res.resetHeader);
-          warnings.push(warn);
-          lastErrorMessage = warn;
-          continue;
-        }
-        if (!res.ok) {
-          const warn = `GitHub API returned HTTP ${res.status} for profile "${profile.id}".`;
-          warnings.push(warn);
-          lastErrorMessage = warn;
-          continue;
-        }
-        succeededProfiles++;
-        const body = JSON.parse(res.text) as { items?: RadarRepoRaw[] };
-        const items = Array.isArray(body.items) ? body.items : [];
-        for (const raw of items) {
-          if (!raw || typeof raw.full_name !== 'string' || !raw.full_name.includes('/')) continue;
-          candidatesEvaluated++;
-          const key = raw.full_name.toLowerCase();
-          const existing = aggregates.get(key);
-          if (existing) {
-            existing.matchedProfiles.add(profile.id);
-          } else {
-            aggregates.set(key, { raw, matchedProfiles: new Set([profile.id]) });
+      let usable = 0;
+      // Results are sorted by stars, so excluded and seen repos pile up on page 1. Go deeper only when needed.
+      for (let page = 1; page <= MAX_SEARCH_PAGES && usable < limit; page++) {
+        const url = `${config.apiBaseUrl}/search/repositories?q=${encodeURIComponent(q)}&sort=stars&order=desc&per_page=${SEARCH_PAGE_SIZE}&page=${page}`;
+        try {
+          const res = await fetchBoundedText(fetchImpl, url, headers, timeoutMs, MAX_SEARCH_RESPONSE_BYTES);
+          if (!res.ok) {
+            const warn = res.status === 403 || res.status === 429
+              ? formatRateLimitWarning(profile.id, res.status, res.resetHeader)
+              : `GitHub API returned HTTP ${res.status} for profile "${profile.id}".`;
+            warnings.push(warn);
+            lastErrorMessage = warn;
+            break;
           }
+          const body = JSON.parse(res.text) as { items?: RadarRepoRaw[] };
+          if (page === 1) succeededProfiles++;
+          const items = Array.isArray(body.items) ? body.items : [];
+          for (const raw of items) {
+            if (!raw || typeof raw.full_name !== 'string' || !raw.full_name.includes('/')) continue;
+            candidatesEvaluated++;
+            if (!matchesProfileLanguage(raw, profile)) continue;
+            const key = raw.full_name.toLowerCase();
+            const existing = aggregates.get(key);
+            if (existing) {
+              existing.matchedProfiles.add(profile.id);
+              continue;
+            }
+            aggregates.set(key, { raw, matchedProfiles: new Set([profile.id]) });
+            if (!isExcluded(raw) && !isSeen(key)) usable++;
+          }
+          if (items.length < SEARCH_PAGE_SIZE) break;
+        } catch (err) {
+          if (err instanceof SafetyError) throw err;
+          const msg = redactDiagnosticText(err instanceof Error ? err.message : String(err));
+          const warn = `Radar search failed for profile "${profile.id}": ${msg}`;
+          warnings.push(warn);
+          lastErrorMessage = warn;
+          break;
         }
-      } catch (err) {
-        if (err instanceof SafetyError) throw err;
-        const msg = redactDiagnosticText(err instanceof Error ? err.message : String(err));
-        const warn = `Radar search failed for profile "${profile.id}": ${msg}`;
-        warnings.push(warn);
-        lastErrorMessage = warn;
       }
     }
 
@@ -382,19 +402,7 @@ export async function scanHotRepos(options: RadarScanOptions): Promise<RadarScan
 
   for (const [key, agg] of aggregates.entries()) {
     const raw = agg.raw;
-    if (excludeSet.has(key)) {
-      skippedExcludedCount++;
-      continue;
-    }
-    if (config.excludeArchived && raw.archived) {
-      skippedExcludedCount++;
-      continue;
-    }
-    if (config.excludeForks && raw.fork) {
-      skippedExcludedCount++;
-      continue;
-    }
-    if (raw.stargazers_count < minStars) {
+    if (isExcluded(raw)) {
       skippedExcludedCount++;
       continue;
     }
@@ -405,7 +413,7 @@ export async function scanHotRepos(options: RadarScanOptions): Promise<RadarScan
         continue;
       }
     }
-    if (!includeSeen && seenState.repos[key]) {
+    if (isSeen(key)) {
       skippedSeenCount++;
       continue;
     }

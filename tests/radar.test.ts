@@ -279,6 +279,67 @@ describe('Weekly Hot-Repo Radar (zero-dep, read-only, fail-closed)', () => {
     }
   });
 
+  it('reads further search pages only when needed, honours profile languages, and keeps results when a later page fails', async () => {
+    const root = makeTempRoot();
+    const repo = (n: number) => ({
+      full_name: `acme/r${n}`,
+      html_url: `https://github.com/acme/r${n}`,
+      description: 'SQLite helper',
+      stargazers_count: 10_000 - n,
+      language: n % 2 === 0 ? 'TypeScript' : 'Python',
+      topics: ['sqlite'],
+      pushed_at: '2026-12-21T00:00:00Z',
+    });
+    let pages: number[] = [];
+    let failFrom = 99;
+    let total = 1000;
+    const fetchImpl: RadarFetchLike = async (url) => {
+      const params = new URL(url).searchParams;
+      const page = Number(params.get('page'));
+      const size = Number(params.get('per_page'));
+      pages.push(page);
+      const ok = page < failFrom;
+      const items = Array.from({ length: size }, (_, i) => (page - 1) * size + i).filter((n) => n < total).map(repo);
+      return { ok, status: ok ? 200 : 403, headers: { get: () => null }, text: async () => JSON.stringify({ items }) };
+    };
+    const scan = async (excluded: number) => {
+      pages = [];
+      const configPath = path.join(root, 'config', 'pages.json');
+      fs.writeFileSync(configPath, JSON.stringify({
+        schemaVersion: 1,
+        fetchReadme: false,
+        excludeRepos: Array.from({ length: excluded }, (_, n) => `acme/r${n}`),
+        profiles: [{ id: 'p1', label: 'P1', topics: ['sqlite'], languages: ['typescript'] }],
+      }));
+      const res = await scanHotRepos({
+        rootDir: root, configPath, limit: 5, noState: true, nowMs: Date.parse('2026-12-23T00:00:00Z'), env: {}, fetchImpl,
+      });
+      return { names: res.items.map((i) => i.repoFullName), warnings: res.warnings };
+    };
+    try {
+      assert.deepEqual((await scan(0)).names, ['acme/r0', 'acme/r2', 'acme/r4', 'acme/r6', 'acme/r8']);
+      assert.deepEqual(pages, [1]);
+      assert.deepEqual((await scan(50)).names, ['acme/r50', 'acme/r52', 'acme/r54', 'acme/r56', 'acme/r58']);
+      assert.deepEqual(pages, [1, 2]);
+
+      // Never more than three pages, and a short page ends the search.
+      assert.deepEqual((await scan(500)).names, []);
+      assert.deepEqual(pages, [1, 2, 3]);
+      total = 30;
+      await scan(500);
+      assert.deepEqual(pages, [1]);
+
+      // A rate limit on page 2 keeps what page 1 found.
+      total = 1000;
+      failFrom = 2;
+      const partial = await scan(46);
+      assert.deepEqual(partial.names, ['acme/r46', 'acme/r48']);
+      assert.match(partial.warnings[0], /HTTP 403/);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('supports CLI radar config validate and radar scan --fixture --dry-run --json, and blocks escaping fixture with exit 21', () => {
     const validateRes = runCli(['radar', 'config', 'validate', '--json']);
     assert.equal(validateRes.status, 0, validateRes.stderr);
