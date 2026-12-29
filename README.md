@@ -109,7 +109,7 @@ node bin/the-core.ts radar config validate --json
 node bin/the-core.ts radar scan [--dry-run] --json
 ```
 
-`radar scan` filters by each profile's `languages` and reads up to 3 GitHub result pages when the first has too few new repos.
+`radar scan` considers repositories in any language (add `languages` to a profile to limit it) and reads up to 3 GitHub result pages when the first has too few new repos.
 
 **Checks and handoff**
 

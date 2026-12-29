@@ -109,7 +109,7 @@ node bin/the-core.ts radar config validate --json
 node bin/the-core.ts radar scan [--dry-run] --json
 ```
 
-`radar scan` lọc theo `languages` của từng profile và tự lật tối đa 3 trang kết quả GitHub khi trang đầu không đủ repo mới.
+`radar scan` xét repo viết bằng mọi ngôn ngữ (muốn giới hạn thì thêm `languages` vào profile) và tự lật tối đa 3 trang kết quả GitHub khi trang đầu không đủ repo mới.
 
 **Kiểm tra và bàn giao**
 
