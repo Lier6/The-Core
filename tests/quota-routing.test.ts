@@ -51,6 +51,8 @@ test('--provider-headroom moves work to the CLI with more quota left', () => {
     assert.equal(provider('medium', coding, 'agy-cli=15,claude-cli=60'), 'claude-cli');
     assert.equal(provider('low', 'code', 'agy-cli=40,claude-cli=80'), 'claude-cli');
     assert.equal(provider('low', 'code', 'agy-cli=80,claude-cli=40'), 'agy-cli');
+    // A much fuller quota makes up for the agy-only "orchestrator" capability.
+    assert.equal(provider('medium', coding, 'agy-cli=41,claude-cli=85'), 'claude-cli');
     // Small differences must not flip the CLI.
     assert.equal(provider('low', 'code', 'agy-cli=76,claude-cli=99'), 'agy-cli');
     // An explicit choice wins over quota.

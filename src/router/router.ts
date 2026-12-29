@@ -467,7 +467,8 @@ export class DynamicRouter {
           slot.preferredCapScore / maxCapScore + headroomLevel(quotaOf(slot));
         const diff = rank(b) - rank(a);
         if (Math.abs(diff) > 1e-9) return diff;
-        return a.gIdx - b.gIdx;
+        // Even score: spend the fuller quota before falling back to the configured order.
+        return headroomLevel(quotaOf(b)) - headroomLevel(quotaOf(a)) || a.gIdx - b.gIdx;
       }
       if (a.preferredCapScore !== b.preferredCapScore) {
         return b.preferredCapScore - a.preferredCapScore;

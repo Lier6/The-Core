@@ -110,7 +110,7 @@ Copy thẳng file này sang `config/routing.local.json` thay vì tự điền t�
 | `low` | `light-ops` (`gemini-helium-medium`) → `claude-sonnet` *(tùy chọn)* → `fast-triage` | Sửa nhỏ, kiểm tra vận hành, chỉnh config |
 | `fast` | `fast-triage` (`gemini-helium-low`) → `light-ops` → `claude-sonnet` *(tùy chọn, Haiku chỉ chạy khi Opus giao)* | Phân loại nhanh, nén log, tra cứu ngắn |
 
-> **Chia việc theo quota còn lại:** thêm `--provider-headroom agy-cli=15,claude-cli=60` (phần trăm còn lại) vào lệnh `route` thì trong cùng một bậc tải, core cân cả độ hợp việc lẫn quota: CLI còn dưới 20% bị xếp cuối, còn lại CLI dư quota hơn được cộng điểm. Quota tính theo nấc 25% nên không nhảy qua lại giữa các CLI. **the Assistant** tự truyền số này; không truyền thì giữ đúng thứ tự trong bảng.
+> **Chia việc theo quota còn lại:** thêm `--provider-headroom agy-cli=15,claude-cli=60` (phần trăm còn lại) vào lệnh `route` thì trong cùng một bậc tải, core cân cả độ hợp việc lẫn quota: CLI còn dưới 20% bị xếp cuối, còn lại CLI dư quota hơn được cộng điểm và thắng khi hòa điểm. Quota tính theo nấc 25% nên không nhảy qua lại giữa các CLI. **the Assistant** tự truyền số này; không truyền thì giữ đúng thứ tự trong bảng.
 
 > **Cơ chế tự nhận diện & cập nhật version:** `the-core` là lõi JSON offline thuần túy (không tự gọi `agy models`). Sau khi có tên họ model trong `config/routing.local.json`, **the Assistant** (`src/adapters/agy-model-resolver.ts`) sẽ tự khớp version mới từ `agy models` qua từng đợt phát hành mà bạn không cần sửa JSON tay; riêng alias `opus`/`sonnet`/`haiku` của Claude CLI cũng tự bám bản mới nhất.
 
