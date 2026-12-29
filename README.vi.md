@@ -2,13 +2,28 @@
 
 # the Core
 
-**Sổ tay thông minh và bộ điều phối AI cục bộ trên chính máy bạn** — **0 thư viện npm bên ngoài** (Node.js 24+).
+**Sổ tay kỹ thuật cục bộ và bộ điều phối AI** — 0 thư viện npm bên ngoài (Node.js 24+).
+
+Node.js 24+ · 0 npm dependencies · Giấy phép MIT · Đi kèm: [the Assistant](https://github.com/Lier6/The-Assistant/blob/main/README.vi.md)
+
+[Bắt đầu nhanh](#bắt-đầu-nhanh) · [Tính năng](#nó-giúp-bạn-làm-được-gì) · [Lệnh CLI](#lệnh-cli) · [Preset định tuyến](#preset-định-tuyến-sẵn) · [Giới hạn](#giới-hạn) · [Kiến trúc](#tham-khảo-kỹ-thuật-cho-lập-trình-viên)
 
 > **Hiểu nhanh trong 30 giây:** Hãy hình dung **the Core** gồm 2 trợ lý thầm lặng gói trong 1 thư mục:
 > 1. **Người điều phối giao thông AI:** đọc yêu cầu của bạn, chuyển câu hỏi dễ sang model nhẹ/nhanh, việc khó sang model mạnh, và tạm nghỉ model nào đang bị giới hạn lượt dùng.
 > 2. **Cuốn sổ tay kỹ thuật ngăn nắp:** lưu cách sửa các lỗi thật thành file Markdown dễ đọc, tách riêng theo từng dự án, khoá cứng bài học quan trọng để không bị ghi đè, và tự chặn lộ mật khẩu/token.
 
 ![Chức năng của the Core](./docs/images/core-architecture.svg)
+
+---
+
+## Nó giúp bạn làm được gì?
+
+- **Dùng tiết kiệm quota AI hơn:** tự phân loại việc dễ / khó (tiếng Việt lẫn tiếng Anh) không tốn token AI, và tách lỗi "gọi quá nhanh" (`429`) với "hết quota".
+- **Không phải sửa lại lỗi cũ hai lần:** lưu bài học đã kiểm chứng thành file Markdown của riêng bạn, tìm kiếm, sao lưu hay mở đọc mà không cần công cụ này.
+- **Không lẫn giữa các dự án:** bài học dự án A tách riêng dự án B; bài quan trọng khoá được, không bị ghi đè hay cũ dần.
+- **An toàn mặc định:** chặn file `.env` chứa mật khẩu, chặn đường dẫn lạ và che token/secret trong kết quả.
+- **Nhẹ và dễ kiểm tra:** chỉ dùng sẵn Node.js 24, không có web server, bot chat hay daemon chạy nền.
+- **Dùng lẻ hay ghép Discord:** chạy trong terminal/editor, hoặc ghép [the Assistant](https://github.com/Lier6/The-Assistant/blob/main/README.vi.md) để điều khiển từ xa.
 
 ---
 
@@ -25,29 +40,41 @@ node bin/the-core.ts memory rebuild --json
 node bin/the-core.ts route auto --prompt "sửa lỗi chính tả trong README" --dry-run --json
 ```
 
-Lệnh `test -f` giúp không ghi đè `routing.local.json` đã có. Các nhóm `claude-*` trong preset mặc định tắt ([chi tiết](#preset-phân-loại-sẵn-configroutingpresetagy-claudeexamplejson)). `route auto --dry-run` không ghi gì.
+Lệnh `test -f` giúp không ghi đè `routing.local.json` đã có. Các nhóm tùy chọn `claude-*` và `codex` trong preset mặc định tắt ([chi tiết](#preset-định-tuyến-sẵn)). `route auto --dry-run` không ghi gì; chạy `node bin/the-core.ts selfcheck --strict --json && npm test` để kiểm chứng cài đặt.
 
 Muốn nhờ AI CLI (`agy`, `claude`, hoặc `codex`) làm hộ? Dán 1 prompt có sẵn trong [`docs/SETUP.vi.md`](./docs/SETUP.vi.md) ([English](./docs/SETUP.md)).
 
 ---
 
-## Nó giúp bạn làm được gì?
-
-- **Dùng tiết kiệm quota AI hơn:** tự phân loại việc dễ / khó (tiếng Việt lẫn tiếng Anh) không tốn token AI, và tách lỗi "gọi quá nhanh" (`429`) với "hết quota".
-- **Không phải sửa lại lỗi cũ hai lần:** lưu bài học đã kiểm chứng thành file Markdown của riêng bạn, tìm kiếm, sao lưu hay mở đọc mà không cần công cụ này.
-- **Không lẫn giữa các dự án:** bài học dự án A tách riêng dự án B; bài quan trọng khoá được, không bị ghi đè hay cũ dần.
-- **An toàn mặc định:** chặn file `.env` chứa mật khẩu, chặn đường dẫn lạ và che token/secret trong kết quả.
-- **Nhẹ và dễ kiểm tra:** chỉ dùng sẵn Node.js 24, không có web server, bot chat hay daemon chạy nền.
-- **Dùng lẻ hay ghép Discord:** chạy trong terminal/editor, hoặc ghép **the Assistant** để điều khiển từ xa.
-
----
-
 ## Lệnh CLI
+
+**Lệnh dùng hằng ngày**
+
+```bash
+# Chọn bậc model cho tác vụ (tốn 0 token AI)
+node bin/the-core.ts route auto --prompt "sửa lỗi chính tả trong README" --dry-run --json
+
+# Tìm bài học đã lưu
+node bin/the-core.ts memory search "stream-json" --compact --json
+
+# Ghi lại bài học đã kiểm chứng
+node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
+
+# Xem trước việc gộp bài trùng và lưu kho bài cũ chưa xác minh (thêm --apply để ghi thật)
+node bin/the-core.ts memory maintain --json
+
+# Kiểm chứng cấu hình và chạy test
+node bin/the-core.ts selfcheck --strict --json && npm test
+```
+
+<details>
+<summary><b>Toàn bộ lệnh CLI</b></summary>
 
 **Định tuyến và cấu hình**
 
 ```bash
-node bin/the-core.ts config validate --json
+node bin/the-core.ts config validate [--config <path>] --json
+node bin/the-core.ts route <fast|low|medium|high> [--provider <p>] [--model <m>] [--provider-headroom <cli=%,...>] [--dry-run] --json
 node bin/the-core.ts route auto --prompt "..." [--min-tier <fast|low|medium|high>] [--escalate-ambiguous <fast|low|medium|high>] [--provider-headroom <cli=%,...>] [--dry-run] --json
 node bin/the-core.ts route decompose --prompt "..." --json
 ```
@@ -56,21 +83,28 @@ node bin/the-core.ts route decompose --prompt "..." --json
 
 ```bash
 node bin/the-core.ts memory add --title "..." --content "..." --tags a,b --verified --json
-node bin/the-core.ts memory search "stream-json" [--compact] [--max-chars <n>] --json
+node bin/the-core.ts memory search "stream-json" [--limit <n>] [--include-archived] [--compact] [--max-chars <n>] --json
 node bin/the-core.ts memory rebuild --json
-node bin/the-core.ts memory maintain [--apply] [--stale-days <n>=180] --json  # gộp bài trùng, lưu kho bài cũ chưa xác minh (mặc định chỉ xem trước)
+node bin/the-core.ts memory maintain [--apply] [--stale-days <n>=180] --json  # mặc định chỉ xem trước nếu không có --apply
 node bin/the-core.ts memory maintain --undo --json  # hoàn tác lần dọn gần nhất; bài đã đưa về sẽ không bị dọn lại
 node bin/the-core.ts learning record --title "..." --content "..." --tags a,b --verified --json
 node bin/the-core.ts learning lock <id> --json
-node bin/the-core.ts learning locked --json
+node bin/the-core.ts learning locked [--limit <n>] --json
 node bin/the-core.ts learning unlock <id> --confirm-unlock <id> --reason <text> --json
-node bin/the-core.ts learning sync --check --json
+node bin/the-core.ts learning archive <id> --json
+node bin/the-core.ts learning supersede <id> --by <replacement-id> --json
+node bin/the-core.ts learning promote <id> --skill <slug> --json
+node bin/the-core.ts learning sync [--check|--dry-run] --json
 ```
 
 **Skill và radar**
 
 ```bash
+node bin/the-core.ts skills list --json
 node bin/the-core.ts skills propose [--tag <tag>] [--dry-run] --json
+node bin/the-core.ts skills candidates [--status <pending|approved|rejected|all>] --json
+node bin/the-core.ts skills approve <slug> [--by <actor>] [--note <text>] --json
+node bin/the-core.ts skills reject <slug> [--by <actor>] [--note <text>] --json
 node bin/the-core.ts radar config validate --json
 node bin/the-core.ts radar scan [--dry-run] --json
 ```
@@ -79,14 +113,32 @@ node bin/the-core.ts radar scan [--dry-run] --json
 
 ```bash
 node bin/the-core.ts selfcheck --strict --json
-node bin/the-core.ts handoff [--query <text>] [--compact] --json
+node bin/the-core.ts handoff [--query <text>] [--compact] [--max-chars <n>] --json
 node bin/the-core.ts insight --json
 npm test
 ```
 
+</details>
+
 `learning unlock` mặc định bị tắt: phải đặt `THE_CORE_ALLOW_UNLOCK=1` cho lệnh đó.
 
-*(Khi ghép cặp với **the Assistant**, chính sách ghim model và ưu tiên capability đổi nóng trực tiếp trên Discord qua bảng `/model`.)*
+*(Khi ghép cặp với [the Assistant](https://github.com/Lier6/The-Assistant/blob/main/README.vi.md), chính sách ghim model và ưu tiên capability đổi nóng trực tiếp trên Discord qua bảng `/model`.)*
+
+---
+
+## Preset định tuyến sẵn
+
+Copy thẳng `config/routing.preset.agy-claude.example.json` sang `config/routing.local.json` thay vì tự điền từng model mẫu. Các nhóm tùy chọn `claude-*` và `codex` mặc định `"disabled": true` — chỉ đổi `claude-*` sang `false` khi bật `CLAUDE_CLI_ENABLED=true`.
+
+| Bậc tải | Thứ tự chính → dự phòng | Vai trò điển hình |
+| --- | --- | --- |
+| `high` | `neon-coding` → `orchestrator-neon` → `claude-opus` *(tùy chọn)* → `carbon-deep` → `orchestrator-carbon` → `claude-sonnet` *(tùy chọn)* | Code/kiến trúc 1 repo (`neon-coding`), `deep_audit` (`claude-opus`), `system_architect` (`carbon-deep` / `orchestrator-carbon`) |
+| `medium` | `orchestrator-neon` → `claude-sonnet` *(tùy chọn)* → `neon-coding` → `light-ops` | Làm tính năng nhiều file & test |
+| `low` | `light-ops` (`gemini-helium-medium`) → `claude-sonnet` *(tùy chọn)* → `fast-triage` | Sửa nhỏ, kiểm tra vận hành, chỉnh config |
+| `fast` | `fast-triage` (`gemini-helium-low`) → `light-ops` → `claude-sonnet` *(tùy chọn, Haiku chỉ chạy khi Opus giao)* | Phân loại nhanh, nén log, tra cứu ngắn |
+
+- **Chia việc theo quota còn lại:** thêm `--provider-headroom agy-cli=15,claude-cli=60` (phần trăm còn lại) vào lệnh `route` thì trong cùng một bậc tải, core cân cả độ hợp việc lẫn quota: CLI còn dưới 20% bị xếp cuối, còn lại CLI dư quota hơn được cộng điểm và thắng khi hòa điểm. Quota tính theo nấc 25% nên không nhảy qua lại giữa các CLI. **the Assistant** tự truyền số này; không truyền thì giữ đúng thứ tự trong bảng.
+- **Tự nhận diện & cập nhật version:** `the-core` là lõi JSON offline thuần túy (không tự gọi `agy models`). Sau khi có tên họ model trong `config/routing.local.json`, **the Assistant** (`src/adapters/agy-model-resolver.ts`) tự khớp version mới từ `agy models` qua từng đợt phát hành mà bạn không cần sửa JSON tay; riêng alias `opus`/`sonnet`/`haiku` của Claude CLI cũng tự bám bản mới nhất.
 
 ---
 
@@ -99,29 +151,25 @@ npm test
 
 ---
 
-## Preset phân loại sẵn (`config/routing.preset.agy-claude.example.json`)
-
-Copy thẳng file này sang `config/routing.local.json` thay vì tự điền từng model mẫu (các nhóm `claude-*` mặc định `disabled: true`, chỉ đổi sang `false` khi bật `CLAUDE_CLI_ENABLED=true`):
-
-| Bậc tải | Thứ tự chính → dự phòng | Vai trò điển hình |
-| --- | --- | --- |
-| `high` | `neon-coding` → `orchestrator-neon` → `claude-opus` *(tùy chọn)* → `carbon-deep` → `orchestrator-carbon` → `claude-sonnet` *(tùy chọn)* | Code/kiến trúc 1 repo (`neon-coding`), `deep_audit` (`claude-opus`), `system_architect` (`carbon-deep` / `orchestrator-carbon`) |
-| `medium` | `orchestrator-neon` → `claude-sonnet` *(tùy chọn)* → `neon-coding` → `light-ops` | Làm tính năng nhiều file & test |
-| `low` | `light-ops` (`gemini-helium-medium`) → `claude-sonnet` *(tùy chọn)* → `fast-triage` | Sửa nhỏ, kiểm tra vận hành, chỉnh config |
-| `fast` | `fast-triage` (`gemini-helium-low`) → `light-ops` → `claude-sonnet` *(tùy chọn, Haiku chỉ chạy khi Opus giao)* | Phân loại nhanh, nén log, tra cứu ngắn |
-
-> **Chia việc theo quota còn lại:** thêm `--provider-headroom agy-cli=15,claude-cli=60` (phần trăm còn lại) vào lệnh `route` thì trong cùng một bậc tải, core cân cả độ hợp việc lẫn quota: CLI còn dưới 20% bị xếp cuối, còn lại CLI dư quota hơn được cộng điểm và thắng khi hòa điểm. Quota tính theo nấc 25% nên không nhảy qua lại giữa các CLI. **the Assistant** tự truyền số này; không truyền thì giữ đúng thứ tự trong bảng.
-
-> **Cơ chế tự nhận diện & cập nhật version:** `the-core` là lõi JSON offline thuần túy (không tự gọi `agy models`). Sau khi có tên họ model trong `config/routing.local.json`, **the Assistant** (`src/adapters/agy-model-resolver.ts`) sẽ tự khớp version mới từ `agy models` qua từng đợt phát hành mà bạn không cần sửa JSON tay; riêng alias `opus`/`sonnet`/`haiku` của Claude CLI cũng tự bám bản mới nhất.
-
----
-
 ## Tham khảo kỹ thuật cho lập trình viên
 
-- **9 module cốt lõi (`src/`):** `config/` (schema v3 + hot-reload), `circuit-breaker/` (3 trạng thái `CLOSED -> OPEN -> HALF_OPEN`), `router/` (phân loại 16 chiều EN/VI chuẩn hóa Unicode NFC + `workloadRole` + tách pha 0-token `Architect -> Worker`), `memory/` (Markdown SSOT + `node:sqlite` FTS5 BM25 rebuild được + tách `scope` + temporal decay + khoá bài học), `skill-loader/` (permission gate fail-closed cho `SKILL.md`), `handoff/` (gói bàn giao JSON ngắn gọn), `diagnostics/` (`selfcheck`, `insight`), `radar/` (quét repo chỉ-đọc kèm lọc prompt-injection/secret), `safety/` (chặn `.env`/symlink/rò rỉ secret).
+**9 module cốt lõi (`src/`)**
+
+| Module | Vai trò |
+| --- | --- |
+| `config/` | schema định tuyến v3 và hot-reload |
+| `circuit-breaker/` | bộ ngắt mạch 3 trạng thái `CLOSED -> OPEN -> HALF_OPEN` (tách `429` và hết quota) |
+| `router/` | phân loại 16 chiều EN/VI chuẩn hóa Unicode NFC, `workloadRole`, tách pha 0-token `Architect -> Worker` |
+| `memory/` | Markdown SSOT, chỉ mục `node:sqlite` FTS5 BM25 rebuild được, tách `scope`, temporal decay, khoá bài học |
+| `skill-loader/` | permission gate fail-closed cho `SKILL.md` |
+| `handoff/` | gói bàn giao CLI JSON ngắn gọn |
+| `diagnostics/` | báo cáo sức khỏe & sử dụng (`selfcheck`, `insight`) |
+| `radar/` | quét repo GitHub chỉ-đọc kèm lọc prompt-injection/secret |
+| `safety/` | chốt chặn `.env`, symlink và rò rỉ secret |
+
 - **File cấu hình:** `config/routing.example.json` (mẫu trung lập cho test), `config/routing.preset.agy-claude.example.json` (preset phân loại sẵn), `config/routing.specialty.example.json` (mẫu theo vai trò trung lập), `config/routing.local.json` (cấu hình cục bộ, gitignored).
-- **Ranh giới sạch:** Không chứa daemon, bot, cron hay HTTP server trong `src/` hoặc `bin/`.
-- **Kiểm chứng:** `npm test`, `selfcheck --strict --json`, `learning sync --check --json`.
+- **Ranh giới sạch:** không chứa daemon, bot, cron hay HTTP server trong `src/` hoặc `bin/`.
+- **Kiểm chứng:** `npm test`, `node bin/the-core.ts selfcheck --strict --json`, `node bin/the-core.ts learning sync --check --json`.
 
 ## Giấy phép
 
