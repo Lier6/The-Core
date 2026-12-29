@@ -111,6 +111,8 @@ node bin/the-core.ts radar scan [--dry-run] --json
 
 `radar scan` xét repo viết bằng mọi ngôn ngữ (muốn giới hạn thì thêm `languages` vào profile) và tự lật tối đa 3 trang kết quả GitHub khi trang đầu không đủ repo mới.
 
+Skill tự sinh có mô tả = chủ đề + tiêu đề bài học (tối đa 240 ký tự) và chỉ ghi ID bài học nguồn, không lặp tiêu đề.
+
 **Kiểm tra và bàn giao**
 
 ```bash

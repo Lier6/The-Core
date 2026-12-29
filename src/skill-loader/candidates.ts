@@ -508,15 +508,10 @@ function buildSkillMarkdown(input: {
   const tagList = input.allTags.slice(0, 12).map((t) => `\`${t}\``).join(', ');
   const isVi = lang === 'vi';
 
+  // Lesson titles already head each rule below, so they are not repeated here.
   const whenLines = isVi
-    ? [
-        `- Khi làm việc với các tác vụ liên quan đến **${titleLabel}**${tagList ? ` (${tagList})` : ''}.`,
-        ...input.lessons.map((l) => `- Khi gặp tình huống: ${truncateLine(l.title, 140)}.`),
-      ]
-    : [
-        `- When working on tasks involving **${titleLabel}**${tagList ? ` (${tagList})` : ''}.`,
-        ...input.lessons.map((l) => `- When encountering: ${truncateLine(l.title, 140)}.`),
-      ];
+    ? [`- Khi làm việc với các tác vụ liên quan đến **${titleLabel}**${tagList ? ` (${tagList})` : ''}.`]
+    : [`- When working on tasks involving **${titleLabel}**${tagList ? ` (${tagList})` : ''}.`];
 
   const patternBlocks: string[] = [];
   const extractedCommands = new Set<string>();
@@ -559,7 +554,7 @@ function buildSkillMarkdown(input: {
       ];
 
   const sourceLines = input.lessons
-    .map((l) => `- \`${l.id}\` — ${truncateLine(l.title, 120)}`)
+    .map((l) => `- \`${l.id}\``)
     .sort((a, b) => a.localeCompare(b));
 
   const safeDesc = truncateLine(input.description, MAX_CANDIDATE_DESCRIPTION_CHARS);
@@ -857,9 +852,7 @@ export function proposeSkillCandidates(
     const allTags = [...tagSet].sort((a, b) => a.localeCompare(b));
     const titleLabel = formatTopicTitle(cluster.topicTag);
     const description = truncateLine(
-      lang === 'vi'
-        ? `Tổng hợp mẫu chuẩn và quy tắc kiểm chứng cho ${titleLabel} từ ${sortedLessons.length} bài học đã xác minh.`
-        : `Distilled ${titleLabel} patterns and verification rules from ${sortedLessons.length} verified lesson(s).`,
+      `${titleLabel}: ${sortedLessons.map((l) => l.title).join('; ')}`,
       MAX_CANDIDATE_DESCRIPTION_CHARS,
     );
 

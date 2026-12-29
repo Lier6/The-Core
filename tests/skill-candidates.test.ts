@@ -140,6 +140,13 @@ describe('Skill candidates engine and promoted_to_skill lifecycle', () => {
     assert.ok(dry.created[0].skillMarkdown?.includes('## Khi nào dùng'));
     assert.ok(dry.created[0].skillMarkdown?.includes('## Quy tắc & Mẫu cốt lõi'));
     assert.ok(dry.created[0].skillMarkdown?.includes('## Checklist kiểm chứng'));
+    assert.ok(
+      dry.created[0].skillMarkdown?.includes(
+        'description: "Cloudflare: Add time-leading D1 indexes; Prefilter Worker bots before rate limits"',
+      ),
+    );
+    assert.ok(!dry.created[0].skillMarkdown?.includes('Khi gặp tình huống'));
+    assert.ok(dry.created[0].skillMarkdown?.includes('- `cf-d1-index`\n- `cf-worker-prefilter`'));
     assert.ok(dry.created[0].skillMarkdown?.includes('`npm test`'));
     assert.ok(dry.created[0].impactSignals);
     assert.equal(fs.existsSync(path.join(rootDir, 'data', 'skill-candidates', 'cloudflare-patterns')), false);
