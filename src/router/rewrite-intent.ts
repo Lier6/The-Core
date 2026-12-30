@@ -35,15 +35,15 @@ const SO_LEAD =
   '(?:(?:just|please|simply|completely|entirely|fully)\\s+){0,2}';
 /** "and"/"or", "so" and contrast words only split when another redo/port verb follows. Captured: split() keeps it. */
 const CLAUSE_SPLIT_RE = new RegExp(
-  `([,;!?\\n]|\\.(?=\\s|$)|${word('rồi|roi|sau đó|sau do|then')}|${word('và|and|hoặc|hoac|or')}(?=\\s+(?:${REDO_VERBS}|${PORT_VERBS}))|${word('so')}(?=\\s+${SO_LEAD}(?:${REDO_VERBS}|${PORT_VERBS}))|${word('mà|ma|nhưng|nhung|but|instead')}(?=\\s+${CONTRAST_FILLER}(?:${REDO_VERBS}|${PORT_VERBS})))`,
+  `([,;!?\\n]|\\.(?=\\s|$)|${word('rồi|roi|sau đó|sau do|then')}|${word('và|and|hoặc|hoac|or|hay')}(?=\\s+(?:${REDO_VERBS}|${PORT_VERBS}))|${word('so')}(?=\\s+${SO_LEAD}(?:${REDO_VERBS}|${PORT_VERBS}))|${word('mà|ma|nhưng|nhung|but|instead')}(?=\\s+${CONTRAST_FILLER}(?:${REDO_VERBS}|${PORT_VERBS})))`,
   'u',
 );
 /** Separators across which a trailing scope-only phrase merges into the previous clause. */
 const LINKING_RE = /^(?:,|và|and)$/u;
 /** Separators across which a clause can inherit the previous clause's object. */
-const INHERIT_RE = /^(?:,|và|and|hoặc|hoac|or|mà|ma|nhưng|nhung|but|instead|then|rồi|roi|sau đó|sau do|so)$/u;
+const INHERIT_RE = /^(?:,|và|and|hoặc|hoac|or|hay|mà|ma|nhưng|nhung|but|instead|then|rồi|roi|sau đó|sau do|so)$/u;
 /** Conjunctions across which a refusal covers both verbs: "đừng refactor và/hoặc viết lại". */
-const NEGATION_CARRY_RE = /^(?:và|and|hoặc|hoac|or)$/u;
+const NEGATION_CARRY_RE = /^(?:và|and|hoặc|hoac|or|hay)$/u;
 /** A clause that is nothing but a scope, "…, toàn bộ luôn": it belongs to the clause before. */
 const SCOPE_ONLY_RE =
   /^\s*(?:toàn bộ|toan bo|hoàn toàn|hoan toan|tất cả|tat ca|từ đầu|tu dau|completely|entirely|all of it|from scratch)(?:\s+(?:luôn|luon|đi|di|nhé|nhe|nha|please)){0,3}\s*$/u;
@@ -59,7 +59,7 @@ const PORT_TARGET_RE = new RegExp(
     word(FRAMEWORK_WORDS) +
     '|' +
     word(
-      'react(?!\\s+(?:to\\s+(?:the|a|an|user|clicks?|changes?|events?|input|hover|scroll)|on\\s+(?:hover|click|scroll))(?![a-z]))|vue|angular|svelte|next(?:\\.js|js|(?!\\s+(?:week|sprint|month|year|day|quarter|release|step|page|tab|section|screen|column|row|line|item|version|phase|stage|milestone|time|to|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b))|nuxt|express(?:\\.js|js|(?!\\s+(?:checkout|delivery|shipping|mail|lane|mode)\\b))|fastify|nestjs|django|flask|fastapi|laravel|rails|spring(?!\\s+(?:\\d{4}|break|sale|campaign|collection|release|quarter|cleaning)\\b)|flutter|swift|kotlin|typescript|javascript|python|golang|(?:(?<=(?:sang|qua|dùng|dung|using)\\s{1,3})go|go(?=$|[,.!?;:)]|\\s+(?:and|or|from|for|instead|before|after|so|but|because|lang(?:uage)?|code|v?\\d)(?![\\p{L}\\p{N}_])))|rust|java|php',
+      'react(?!\\s+(?:to\\s+(?:the|a|an|user|clicks?|changes?|events?|input|hover|scroll)|on\\s+(?:hover|click|scroll))(?![a-z]))|vue|angular|svelte|next(?:\\.js|js|(?!\\s+(?:week|sprint|month|year|day|quarter|release|step|page|tab|section|screen|column|row|line|item|version|phase|stage|milestone|time|to|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b))|nuxt|express(?:\\.js|js|(?!\\s+(?:checkout|delivery|shipping|mail|lane|mode)\\b))|fastify|nestjs|django|flask|fastapi|laravel|rails|spring(?!\\s+(?:\\d{4}|break|sale|campaign|collection|release|quarter|cleaning)\\b)|flutter|swift|kotlin|typescript|javascript|python|golang|(?:(?<=(?:sang|qua|dùng|dung|using)\\s{1,3})go(?!-)|go(?!-)(?=$|[,.!?;:)]|\\s+(?:and|or|from|for|instead|before|after|so|but|because|lang(?:uage)?|code|v?\\d)(?![\\p{L}\\p{N}_])))|rust|java|php',
     ) +
     ')',
   'u',
@@ -153,7 +153,7 @@ const EN_NEG_GAP =
 
 /** "dung" is unaccented "đừng", but also the end of "nội dung", "ứng dụng", "xây dựng", "sử dụng", etc. */
 const NEGATED_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}_])(?:(?:đừng|không|khong|(?<!(?:ung|noi|nội|su|ap|tac|xay|xây|(?<!(?:cac|các|moi|mọi) )nguoi|tin|hinh|tuyen|tieu|chan|cong|chuyen|thong|van|tan|huu|kha|gia|dan) )dung|khỏi|khoi|chưa|chua|tránh|tranh|thay vì|thay vi|cấm|ngừng|ngung)${VI_NEG_GAP}|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not|wouldn'?t|would not|shouldn'?t|should not|mustn'?t|must not|can'?t|cannot|never|no need|without|avoid|instead of|rather than|stop)${EN_NEG_GAP})\\s*$`,
+  `(?<![\\p{L}\\p{N}_])(?:(?:đừng|không|khong|(?<!(?:ung|noi|nội|su|ap|tac|xay|xây|(?<!(?:cac|các|moi|mọi) )nguoi|tin|hinh|tuyen|tieu|chan|chân|cong|chuyen|thong|van|tan|huu|kha|gia|dan) )dung|khỏi|khoi|chưa|chua|tránh|tranh|thay vì|thay vi|cấm|ngừng|ngung)${VI_NEG_GAP}|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not|wouldn'?t|would not|shouldn'?t|should not|mustn'?t|must not|can'?t|cannot|never|no need|without|avoid|instead of|rather than|stop)${EN_NEG_GAP})\\s*$`,
   'u',
 );
 
@@ -232,6 +232,7 @@ const NON_OBJECT_PHRASES_RE = new RegExp(word('toàn bộ|toan bo|tất cả|tat
 const NON_OBJECT_WORDS = new Set([
   'the', 'a', 'an', 'this', 'that', 'these', 'those', 'my', 'our', 'your', 'its',
   'all', 'everything', 'every', 'whole', 'entire', 'full', 'most',
+  'completely', 'entirely', 'fully', 'totally',
   'it', 'them', 'what', 'which', 'who', 'is', 'are', 'was', 'were', 'be', 'being', 'been',
   'toàn', 'toan', 'cả', 'hết', 'het', 'cái', 'cai', 'các', 'cac', 'những', 'nhung', 'mấy', 'một', 'mot',
   'giúp', 'giup', 'giùm', 'gium', 'hộ', 'ho', 'cho', 'mình', 'minh', 'tôi', 'toi', 'bạn', 'ban', 'em', 'anh',
@@ -352,6 +353,8 @@ function readClause(clause: string, previous: Clause | undefined): Clause {
     }
 
     const span = before + verb.text + core;
+    // "…, so it is easy to port to python" states a goal. A port verb keeps its own target.
+    const newTarget = target === null ? null : PORT_TARGET_RE.exec(verb.isPort ? after : span);
     const whole = WHOLE_RE.test(span) || ALL_AFTER_VERB_RE.test(core) || ALL_SCOPE_RES.some((re) => re.test(span));
     let weight: RewriteWeight;
     if (object === 'text') {
@@ -362,16 +365,16 @@ function readClause(clause: string, previous: Clause | undefined): Clause {
       if (directText || /cho (?:hay|mượt|gọn|dễ hiểu|lịch sự)/u.test(after)) weight = 'text';
       else weight = whole ? 'high_unnamed' : 'unclear';
     } else if (object === 'unit') {
-      weight = whole || target ? 'medium' : 'low';
+      weight = whole || newTarget ? 'medium' : 'low';
     } else if (object === 'system') {
       weight = 'high';
     } else if (object === 'part') {
-      weight = whole || target ? 'high' : 'medium';
+      weight = whole || newTarget ? 'high' : 'medium';
     } else if (/cho (?:hay|mượt|gọn|dễ hiểu|lịch sự)/u.test(after)) {
       weight = 'text';
     } else {
       // Nothing named: only a change of framework or stack is clearly large.
-      const newStack = target !== null && FRAMEWORK_WORD_RE.test(target[0]);
+      const newStack = newTarget !== null && FRAMEWORK_WORD_RE.test(newTarget[0]);
       weight = whole || newStack ? 'high_unnamed' : 'unclear';
     }
 

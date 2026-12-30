@@ -650,6 +650,41 @@ describe('auto classifier: rewrite / redo / port intent', () => {
     }
   });
 
+  it('takes the port target from the verb phrase, not from a goal aside', () => {
+    each('low', [
+      'rewrite this function so it is easy to port to python',
+      'viết lại hàm này để sau chuyển sang Go',
+    ]);
+    each('medium', ['rewrite the auth module so we can later move to fastify']);
+    each('high', ['migrate the service so it runs faster to rust']);
+  });
+
+  it('carries a refusal across "hay" (or)', () => {
+    for (const prompt of ['đừng refactor hay viết lại hệ thống', 'khong refactor hay viet lai he thong']) {
+      assert.equal(detectRewriteWeight(prompt), undefined, prompt);
+    }
+    each('high', ['viết lại cho hay, viết lại toàn bộ hệ thống']);
+  });
+
+  it('skips adverbs when looking for what a container noun contains', () => {
+    for (const prompt of ['rewrite completely in the backend', 'rewrite entirely in the app', 'rewrite fully in the app']) {
+      assert.equal(detectRewriteWeight(prompt), 'high', prompt);
+    }
+  });
+
+  it('does not read "chân dung" as "đừng" or "go-live" as the Go language', () => {
+    each('high', ['chân dung viet lai toan bo']);
+    assert.equal(detectRewriteWeight('chuyển hàm này sang go-live'), undefined);
+  });
+
+  it('reads short "which file" and "how many" questions as confident lookups', () => {
+    for (const prompt of ['hàm parse config là file nào', 'ham parse config la file nao', 'file config ở đâu']) {
+      const cls = classifyPromptForTier(prompt);
+      assert.equal(cls.recommendedTier, 'fast', prompt);
+      assert.equal(cls.ambiguous, false, prompt);
+    }
+  });
+
   it('does not treat a long question with one signal as a confident lookup', () => {
     const prompt =
       'where is the sqlite that we talked about the other day when we were looking around in the morning?';
@@ -750,6 +785,6 @@ describe('auto classifier: rewrite / redo / port intent', () => {
     detectRewriteWeight(`rewrite ${' '.repeat(50_000)}app`);
     const used = process.cpuUsage(started);
     const elapsed = (used.user + used.system) / 1000;
-    assert.ok(elapsed < 5000, `${elapsed.toFixed(0)}ms`);
+    assert.ok(elapsed < 3000, `${elapsed.toFixed(0)}ms`);
   });
 });
