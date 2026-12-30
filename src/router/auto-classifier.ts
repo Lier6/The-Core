@@ -1015,7 +1015,10 @@ export function classifyPromptForTier(
     dimensions.scopeBreadth >= 0.5 || SYSTEM_WIDE_PATTERNS.some((re) => re.test(lower));
   const isDeepAuditSecurity = DEEP_AUDIT_SECURITY_PATTERNS.some((re) => re.test(lower));
   const hasSystemMutation =
-    imperativeHitCount >= 1 || rewrite === 'high' || SYSTEM_MUTATION_RE.test(lower);
+    imperativeHitCount >= 1 ||
+    rewrite === 'high' ||
+    rewrite === 'high_unnamed' ||
+    SYSTEM_MUTATION_RE.test(lower);
 
   if (isDesign3d) {
     workloadRole = 'deep_architect';

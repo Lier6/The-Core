@@ -60,6 +60,86 @@ describe('auto classifier: rewrite / redo / port intent', () => {
     assert.notEqual(tierOf('đừng viết lại toàn bộ module, chỉ sửa lỗi chính tả'), 'high');
   });
 
+  it('does not read "an toàn" or "hết lỗi" as whole scope', () => {
+    for (const prompt of [
+      'viết lại module xác thực cho an toàn',
+      'viết lại module đăng nhập cho an toàn',
+      'viết lại module này để hết lỗi',
+    ]) {
+      assert.equal(tierOf(prompt), 'medium', prompt);
+    }
+    assert.equal(tierOf('viết lại toàn module thanh toán'), 'high');
+  });
+
+  it('reads negation before the verb without mistaking "nội dung" for "đừng"', () => {
+    for (const prompt of [
+      'không viết lại toàn bộ hệ thống, chỉ sửa lỗi',
+      'đừng có viết lại toàn bộ hệ thống',
+      'khong viet lai toan bo he thong',
+    ]) {
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+    for (const prompt of ['ung dung viet lai toan bo', 'nội dung app, viết lại toàn bộ', 'ứng dụng nội dung viết lại toàn bộ']) {
+      assert.equal(tierOf(prompt), 'high', prompt);
+    }
+  });
+
+  it('reads "why not rewrite" as a suggestion and knows Go as a port target', () => {
+    for (const prompt of [
+      'sao không viết lại toàn bộ hệ thống?',
+      "why don't we rewrite the whole backend",
+      'chuyển toàn bộ backend sang Go',
+    ]) {
+      assert.equal(tierOf(prompt), 'high', prompt);
+    }
+  });
+
+  it('judges each clause on its own and keeps the heaviest', () => {
+    for (const prompt of [
+      'nguyên nhân là gì, sau đó viết lại toàn bộ hệ thống',
+      'rewrite the whole backend; what is the best approach?',
+      'rebuild the index, then rewrite the whole backend',
+      'rebuild the index and rewrite the whole backend',
+      'viết lại câu này, rồi viết lại toàn bộ backend',
+    ]) {
+      assert.equal(tierOf(prompt), 'high', prompt);
+    }
+  });
+
+  it('finds the head noun across unknown words and in unaccented Vietnamese', () => {
+    for (const prompt of ['rewrite the content management system', 'rewrite the email notification system']) {
+      assert.equal(tierOf(prompt), 'high', prompt);
+    }
+    for (const prompt of ['viet lai email he thong', 'viết lại email hệ thống', 'rewrite the email for the system']) {
+      assert.equal(tierOf(prompt), 'fast', prompt);
+    }
+  });
+
+  it('does not push a small or unnamed conversion to high', () => {
+    for (const prompt of ['convert this snippet to TypeScript', 'convert this JSON to TypeScript']) {
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+    assert.equal(classifyPromptForTier('convert this JSON to TypeScript').ambiguous, true);
+    assert.equal(tierOf('chuyển sang framework khác'), 'high');
+  });
+
+  it('treats a backticked name or a code file as one unit', () => {
+    for (const prompt of ['refactor `parseDate`', 'rewrite src/app.ts']) {
+      const cls = classifyPromptForTier(prompt);
+      assert.equal(cls.recommendedTier, 'low', prompt);
+      assert.equal(cls.ambiguous, false, prompt);
+    }
+    assert.equal(tierOf('refactor the `auth` service'), 'medium');
+  });
+
+  it('counts a heavy rewrite as a system change', () => {
+    for (const prompt of ['làm lại từ đầu', 'viết lại hệ thống đăng nhập']) {
+      const cls = classifyPromptForTier(prompt);
+      assert.equal(cls.workloadRole, 'deep_architect', prompt);
+      assert.ok(cls.preferredCapabilities.includes('orchestrator'), prompt);
+    }
+  });
+
   it('does not answer fast with confidence when there is too little signal', () => {
     for (const prompt of ['viết lại', 'làm lại đi', 'redo it', 'toàn bộ module thanh toán', 'còn cái sqlite']) {
       const cls = classifyPromptForTier(prompt);
