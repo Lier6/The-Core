@@ -352,6 +352,12 @@ const SMALL_CODE_REQUEST_RE =
 const SYSTEM_MUTATION_RE =
   /\b(?:implement|refactor|optimize|add|update|fix|upgrade|create|build|migrate|patch)\b|triển khai|\btrien khai\b|tái cấu trúc|\btai cau truc\b|tối ưu|\btoi uu\b|ưu h(?:óa|oá)|\buu hoa\b|cập nhật|\bcap nhat\b|nâng cấp|\bnang cap\b|sửa lỗi|\bsua loi\b/iu;
 
+/** Asking to look something up: one clue is all such a request has, and it is still clearly light. */
+const READ_ONLY_GIT_RE = /^git (?:status|log|diff|show|blame|rev-parse)\b[^;&|\n]{0,60}$/u;
+const LOOKUP_QUESTION_RE =
+  /^(?:where|which|what|who|when)\b|(?:ở đâu|\bo dau|là (?:file|cái) nào|\bla (?:file|cai) nao|bao nhiêu|\bbao nhieu)\s*\??$/u;
+const LOOKUP_MAX_CHARS = 80;
+
 const IMAGE_ATTACHMENT_RE = /hình ảnh đính kèm|ảnh đính kèm|\[attached images?\]|attached image/i;
 
 /** "Design is finished" mentions are context for an export step, not a new design request. */
@@ -423,7 +429,7 @@ const IMPERATIVE_PATTERNS: readonly RegExp[] = [
   /\bpatch\b/i,
   /\bupgrade\b/i,
   /(?<!sáng\s)(?<![\p{L}\p{N}_])tạo(?![\p{L}\p{N}_])/iu,
-  /(?<!xem\s)(?<![\p{L}\p{N}_])thêm(?![\p{L}\p{N}_])|(?:^|[.,;:\n]\s*)them\s+(?:lenh|tinh nang|chuc nang|file|tep|muc|test|mo ta|description|flag|option|cot|bang|cau hinh|setting)\b/iu,
+  /(?<!xem\s)(?<![\p{L}\p{N}_])thêm(?![\p{L}\p{N}_])|(?:^|[.,;:\n][ \t]*)them\s+(?:lenh|tinh nang|chuc nang|file|tep|muc|test|mo ta|description|flag|option|cot|bang|cau hinh|setting)\b/iu,
   /(?<![\p{L}\p{N}_])sửa(?![\p{L}\p{N}_])|\bsua\b/iu,
   /(?<![\p{L}\p{N}_])(?:xóa|xoá)(?![\p{L}\p{N}_])|\bxoa\b/iu,
   /cập nhật|\bcap nhat\b/i,
@@ -495,8 +501,8 @@ const SIMPLE_PATTERNS: readonly RegExp[] = [
 const TYPO_ONLY_RE = /\bfix typo\b|sửa lỗi chính tả|\bsua loi chinh ta\b/i;
 const PATH_REF_RE = /(?:^|[\s"'`(])(?:src|tests|bin|config|data|deploy)\/[\w./-]+/gi;
 const BACKTICK_ID_RE = /`[^`\n]{1,64}`/g;
-const NUMBERED_LIST_LINE_RE = /^\s*\d+[.)]\s+\S/gm;
-const BULLET_LIST_LINE_RE = /^\s*[-*]\s+\S/gm;
+const NUMBERED_LIST_LINE_RE = /^[ \t]*\d+[.)][ \t]+\S/gm;
+const BULLET_LIST_LINE_RE = /^[ \t]*[-*][ \t]+\S/gm;
 
 const ACTION_CLAUSE_VERB_RE =
   /\b(?:audit|review|implement|refactor|optimize|add|update|fix|upgrade|create|build|migrate|design|verify|test)\b|rà lại|\bra lai\b|rà soát|\bra soat\b|tối ưu|\btoi uu\b|ưu h(?:óa|oá)|\buu hoa\b|triển khai|\btrien khai\b|cập nhật|\bcap nhat\b|nâng cấp|\bnang cap\b|thiết kế|\bthiet ke\b|tham khảo|\btham khao\b|sửa lỗi|\bsua loi\b/i;
@@ -574,6 +580,7 @@ function computeConfidenceAndAmbiguity(params: {
   reasoningHitCount: number;
   simpleHitCount: number;
   isTypoOnly: boolean;
+  isLookup: boolean;
   normalizedLength: number;
 }): { confidence: number; ambiguous: boolean; extraSignal?: string } {
   const {
@@ -585,6 +592,7 @@ function computeConfidenceAndAmbiguity(params: {
     reasoningHitCount,
     simpleHitCount,
     isTypoOnly,
+    isLookup,
     normalizedLength,
   } = params;
 
@@ -636,7 +644,7 @@ function computeConfidenceAndAmbiguity(params: {
   }
 
   // One weak clue and nothing that marks the task as light: do not sound sure about fast.
-  if (tier === 'fast' && evidenceDimCount === 1 && simpleHitCount === 0 && !isTypoOnly) {
+  if (tier === 'fast' && evidenceDimCount === 1 && simpleHitCount === 0 && !isTypoOnly && !isLookup) {
     return { confidence: 0.5, ambiguous: true, extraSignal: 'low_signal:weak_evidence' };
   }
 
@@ -920,9 +928,14 @@ export function classifyPromptForTier(
 
   // Redoing something is sized by its object, which keyword scoring cannot see.
   const rewrite = isDesign3d || isExportOnly ? undefined : detectRewriteWeight(lower);
-  if (rewrite === 'high' || rewrite === 'high_unnamed') {
+  if (rewrite === 'high') {
     recommendedTier = 'high';
-    floorRule = rewrite === 'high' ? 'floor:rewrite_high' : 'rule:rewrite_unnamed';
+    floorRule = 'floor:rewrite_high';
+    simpleCapped = false;
+    signals.push(floorRule);
+  } else if (rewrite === 'high_unnamed' && recommendedTier !== 'high') {
+    recommendedTier = 'high';
+    floorRule = 'rule:rewrite_unnamed';
     simpleCapped = false;
     signals.push(floorRule);
   } else if (rewrite === 'medium' || rewrite === 'low') {
@@ -944,6 +957,10 @@ export function classifyPromptForTier(
     reasoningHitCount,
     simpleHitCount,
     isTypoOnly,
+    isLookup:
+      normalized.length <= LOOKUP_MAX_CHARS &&
+      imperativeHitCount === 0 &&
+      (READ_ONLY_GIT_RE.test(lower) || LOOKUP_QUESTION_RE.test(lower)),
     normalizedLength: normalized.length,
   });
   // Rewording prose is a clear light task; a redo verb with nothing to redo is not.

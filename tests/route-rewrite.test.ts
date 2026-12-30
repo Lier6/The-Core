@@ -1,7 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { classifyPromptForTier } from '../src/router/auto-classifier.ts';
+import { detectRewriteWeight } from '../src/router/rewrite-intent.ts';
 
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const tierOf = (prompt: string) => classifyPromptForTier(prompt).recommendedTier;
 
 describe('auto classifier: rewrite / redo / port intent', () => {
@@ -151,5 +157,407 @@ describe('auto classifier: rewrite / redo / port intent', () => {
       assert.equal(bare.recommendedTier, 'high', prompt);
       assert.equal(bare.ambiguous, true, prompt);
     }
+  });
+
+  const each = (tier: string, prompts: string[]) => {
+    for (const prompt of prompts) assert.equal(tierOf(prompt), tier, prompt);
+  };
+
+  it('does not read a framework name such as node.js as a code file', () => {
+    each('high', ['viết lại toàn bộ bằng node.js', 'rewrite everything in vue.js']);
+    each('low', ['rewrite src/vue.js']);
+  });
+
+  it('knows phần mềm, thư mục, bài test and câu query', () => {
+    each('high', ['viết lại phần mềm kế toán', 'viet lai phan mem ke toan']);
+    each('medium', ['viết lại thư mục utils', 'viet lai thu muc utils']);
+    each('low', ['viết lại bài test', 'viết lại câu query', 'viet lai cau query']);
+  });
+
+  it('does not read hết hạn, giá cả or "all tests pass" as whole scope', () => {
+    each('medium', [
+      'viết lại module xử lý token hết hạn',
+      'viết lại module tính giá cả',
+      'rewrite the auth module and make all tests pass',
+    ]);
+    each('high', ['viết lại hết module thanh toán', 'chuyển hết module này sang Go']);
+  });
+
+  it('keeps a rebuild of a service or layer as a rewrite', () => {
+    each('high', ['rebuild the whole image service', 'rebuild the entire cache layer', 'rebuild the whole image cache service']);
+    assert.notEqual(tierOf('rebuild the image for the app'), 'high');
+  });
+
+  it('carries the object, scope and negation across commas and "and"', () => {
+    each('high', [
+      'module thanh toán, viết lại toàn bộ',
+      'viết lại module thanh toán, toàn bộ luôn',
+      'the backend is messy, rewrite it',
+    ]);
+    each('fast', ['viết lại email này, toàn bộ', 'viết lại email này và làm lại cho gọn']);
+    each('high', ['đọc email này, viết lại toàn bộ', "don't patch it, rewrite the whole backend"]);
+    assert.notEqual(tierOf("don't refactor and rewrite the whole backend"), 'high');
+    assert.notEqual(tierOf('đừng refactor và viết lại toàn bộ hệ thống'), 'high');
+  });
+
+  it('ignores objects and scope that follow but, until or để', () => {
+    each('medium', [
+      'rewrite the auth module but keep tests',
+      'rewrite the auth module until all checks are green',
+      'viết lại module xác thực để toàn bộ hệ thống nhanh hơn',
+      'viết lại module thanh toán để dễ refactor toàn bộ hệ thống sau này',
+      'rewrite the auth module so we can refactor the whole system later',
+    ]);
+    each('high', ['viet lai tu so 0']);
+  });
+
+  it('tells a suggestion or "sử dụng" apart from a negation', () => {
+    each('high', [
+      'sao mình không viết lại toàn bộ hệ thống?',
+      'sao khong viet lai toan bo he thong',
+      "why you don't rewrite the whole backend",
+      'su dung viet lai toan bo he thong',
+      'ap dung viet lai toan bo he thong',
+    ]);
+    assert.notEqual(tierOf('sao mình không nên viết lại toàn bộ hệ thống'), 'high');
+  });
+
+  it('does not let a negated verb swallow a contrasting rewrite verb', () => {
+    each('high', [
+      'đừng refactor mà viết lại toàn bộ backend',
+      'đừng refactor mà hãy viết lại toàn bộ backend',
+      "don't refactor but rewrite the whole backend",
+      'đừng refactor module thanh toán mà viết lại toàn bộ',
+      'thay vì refactor hãy viết lại toàn bộ backend',
+    ]);
+    for (const prompt of [
+      'thay vì viết lại toàn bộ backend hãy sửa lỗi chính tả',
+      "don't refactor or rewrite the whole backend",
+      'đừng refactor hoặc viết lại toàn bộ hệ thống',
+    ]) {
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+  });
+
+  it('recognizes logic/feature nouns and only trusts fast prose when direct', () => {
+    each('high', [
+      'viết lại logic gửi email trong toàn bộ hệ thống',
+      'viet lai logic gui email trong toan bo he thong',
+      'viết lại toàn bộ chức năng gửi email',
+    ]);
+    for (const prompt of [
+      'rewrite the email sending logic',
+      'viết lại chức năng gửi email',
+      'viết lại tính năng đăng nhập',
+      'rewrite the email feature',
+    ]) {
+      const cls = classifyPromptForTier(prompt);
+      assert.equal(cls.recommendedTier, 'medium', prompt);
+      assert.equal(cls.ambiguous, false, prompt);
+    }
+    each('low', ['viết lại đoạn logic này']);
+    for (const prompt of ['viết lại bộ gửi email', 'rewrite the parser for email']) {
+      const cls = classifyPromptForTier(prompt);
+      assert.equal(cls.recommendedTier, 'fast', prompt);
+      assert.equal(cls.ambiguous, true, prompt);
+      assert.ok(cls.confidence < 0.84, `${prompt}: ${cls.confidence}`);
+    }
+    for (const prompt of [
+      'viết lại câu này cho hay hơn',
+      'viết lại email này lịch sự hơn',
+      'rewrite the system prompt',
+      'viết lại từ đầu đoạn văn này',
+    ]) {
+      const cls = classifyPromptForTier(prompt);
+      assert.equal(cls.recommendedTier, 'fast', prompt);
+      assert.equal(cls.ambiguous, false, prompt);
+      assert.equal(cls.confidence, 0.84, prompt);
+    }
+  });
+
+  it('only skips là gì / what is when asking the definition of the verb itself', () => {
+    each('high', ['viết lại toàn bộ hệ thống xem lỗi là gì', 'rewrite what is in the whole payment module']);
+    each('medium', ['rewrite what is in the payment module']);
+    each('fast', ['refactor là gì', 'viết lại từ đầu là gì', 'what does rewrite from scratch mean', 'what is refactor']);
+  });
+
+  it('catches negations with intervening words without breaking suggestions', () => {
+    for (const prompt of [
+      "I don't want to rewrite the whole backend",
+      'never rewrite the whole backend',
+      'đừng tự ý viết lại toàn bộ hệ thống',
+      'dung tu y viet lai toan bo he thong',
+      'không cần phải viết lại toàn bộ hệ thống',
+      'avoid rewriting the whole backend',
+    ]) {
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+    each('high', ['sao mình không thử viết lại toàn bộ hệ thống?', "why don't we rewrite the whole backend"]);
+  });
+
+  it('handles unaccented het and toan safely', () => {
+    each('high', [
+      'viet lai het module thanh toan',
+      'viet lai toan module thanh toan',
+      'module thanh toan viet lai het luon',
+    ]);
+    each('medium', ['viet lai module xu ly token het han', 'viet lai module dang nhap cho an toan']);
+    each('low', ['viet lai ham thanh toan module']);
+  });
+
+  it('reads "redo" in undo/redo as a feature name, not as a verb', () => {
+    for (const prompt of [
+      'implement undo/redo for the app',
+      'implement undo and redo for the app',
+      'thêm undo, redo cho ứng dụng',
+      'thêm nút redo cho ứng dụng',
+      'add a redo button to the app',
+      'clear the redo history of the app',
+    ]) {
+      assert.equal(detectRewriteWeight(prompt), undefined, prompt);
+    }
+    each('high', ['redo the entire frontend', 'undo it and redo the whole app']);
+  });
+
+  it('does not read "không chỉ" or "don\'t just" as a refusal', () => {
+    each('high', [
+      'không chỉ viết lại toàn bộ backend',
+      'khong chi viet lai toan bo backend',
+      "don't just rewrite the whole backend, redesign the database too",
+    ]);
+    assert.notEqual(tierOf("we can't just rewrite the whole backend"), 'high');
+  });
+
+  it('does not count building and running as a rewrite', () => {
+    for (const prompt of [
+      'rebuild the project and run tests',
+      'rebuild the app, then deploy',
+      'rebuild the repo then restart the server',
+      'rebuild the project rồi chạy test',
+    ]) {
+      assert.equal(detectRewriteWeight(prompt), undefined, prompt);
+    }
+    each('high', ['rebuild the app from the ground up', 'rebuild the app']);
+  });
+
+  it('does not read the verb "react" as a port target', () => {
+    for (const prompt of ['move the button to react to clicks', 'switch the menu to react on hover']) {
+      assert.equal(detectRewriteWeight(prompt), undefined, prompt);
+    }
+    each('high', ['port the project from Vue to React', 'migrate the app to react to improve speed']);
+  });
+
+  it('normalizes curly apostrophes before negation, suggestions, and possessives', () => {
+    assert.notEqual(tierOf('don\u2019t rewrite the whole backend'), 'high');
+    each('high', ['why don\u2019t we rewrite the whole backend', 'don\u2019t just rewrite the whole backend']);
+    each('low', ['rewrite the app\u2019s login button']);
+  });
+
+  it('catches negation gaps with pronouns and rather than', () => {
+    for (const prompt of [
+      "I don't want you to rewrite the whole backend",
+      "I don't need me to rewrite the whole backend",
+      "we don't want us to rewrite the whole backend",
+      'rather than rewrite the whole backend, fix the bug',
+      'fix the bug rather than rewrite the whole backend',
+      'không muốn bạn viết lại toàn bộ hệ thống',
+      'không cần mình viết lại toàn bộ hệ thống',
+      'không muốn tôi viết lại toàn bộ hệ thống',
+    ]) {
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+    each('high', ['rather than refactor, rewrite the whole backend', "don't patch it, rather rewrite the whole backend"]);
+  });
+
+  it('bridges possessive nouns to the head noun', () => {
+    for (const prompt of ["rewrite the project's readme", "rewrite the apps' readme"]) {
+      const cls = classifyPromptForTier(prompt);
+      assert.equal(cls.recommendedTier, 'fast', prompt);
+      assert.equal(cls.ambiguous, false, prompt);
+      if (prompt === "rewrite the project's readme") assert.equal(cls.confidence, 0.84, prompt);
+    }
+    each('low', ["rewrite the app's login button"]);
+    each('medium', ["rewrite the project's auth module"]);
+    each('high', ["rewrite the user's app"]);
+  });
+
+  it('keeps high confidence when a prompt is already high before unnamed rewrite', () => {
+    for (const prompt of [
+      'audit security and concurrency, rewrite from scratch',
+      'thiết kế bảo mật và concurrency, làm lại từ đầu',
+    ]) {
+      const cls = classifyPromptForTier(prompt);
+      assert.equal(cls.recommendedTier, 'high', prompt);
+      assert.equal(cls.ambiguous, false, prompt);
+      assert.ok(!cls.signals.includes('rule:rewrite_unnamed'), prompt);
+    }
+    for (const prompt of ['làm lại từ đầu', 'refactor toàn bộ']) {
+      const bare = classifyPromptForTier(prompt);
+      assert.equal(bare.recommendedTier, 'high', prompt);
+      assert.equal(bare.ambiguous, true, prompt);
+    }
+  });
+
+  it('does not read ambiguous words next, express, or spring as port targets', () => {
+    for (const prompt of [
+      'move the settings page to next week',
+      'move the settings page to next sprint',
+      'move the settings page to next page',
+      'switch the payment flow to express checkout',
+      'move the launch page to spring 2027',
+    ]) {
+      assert.equal(detectRewriteWeight(prompt), undefined, prompt);
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+    each('high', [
+      'port the app to Next.js',
+      'migrate the frontend to nextjs',
+      'port the website to next',
+      'migrate the backend to Express',
+      'migrate the backend to Spring',
+      'port the app to Swift',
+    ]);
+  });
+
+  it('reads rewrite rules and url rewrite as nouns, not redo verbs', () => {
+    for (const prompt of [
+      'fix the nginx rewrite rules for the website',
+      'add url rewrite for the website',
+      'update the rewrite config for the website',
+    ]) {
+      assert.equal(detectRewriteWeight(prompt), undefined, prompt);
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+    each('low', ['rewrite the nginx rewrite rules for the website']);
+  });
+
+  it('does not treat idiomatic or beneficiary "all" as whole scope', () => {
+    each('medium', [
+      'rewrite the auth module for all users',
+      'rewrite the auth module to support all users',
+      "rewrite the auth module that doesn't work at all",
+      'first of all, rewrite the auth module',
+    ]);
+    each('high', ['rewrite all of the auth module', 'rewrite all auth modules']);
+  });
+
+  it('stays confident on short lookups and read-only git commands', () => {
+    for (const prompt of [
+      'git log',
+      'git diff HEAD~1',
+      'where is the sqlite database?',
+      'sqlite ở đâu?',
+      'X là gì',
+      'sqlite là gì',
+      'docker là gì',
+      'what is oauth?',
+    ]) {
+      const cls = classifyPromptForTier(prompt);
+      assert.equal(cls.recommendedTier, 'fast', prompt);
+      assert.equal(cls.ambiguous, false, prompt);
+    }
+    assert.equal(classifyPromptForTier('còn cái sqlite').ambiguous, true);
+  });
+
+  it('reads "không được nên" as a failure report, not a refusal', () => {
+    each('high', [
+      'module này chạy không được nên viết lại toàn bộ',
+      'module nay chay khong duoc nen viet lai toan bo',
+      'module này chạy chưa được nên viết lại toàn bộ',
+    ]);
+    assert.notEqual(tierOf('không được viết lại toàn bộ hệ thống'), 'high');
+  });
+
+  it('keeps a leading code ref as the object when a container follows', () => {
+    each('low', ['rewrite `parseDate` in the app', 'viết lại src/app.ts trong hệ thống', 'rewrite the `parseDate` of the backend']);
+    each('medium', ['refactor the `auth` service']);
+  });
+
+  it('counts all / tất cả only next to the verb, the object or the clause end', () => {
+    each('medium', [
+      'viết lại module xử lý tất cả đơn hàng',
+      'viet lai module xu ly tat ca don hang',
+      'rewrite the auth module that handles all requests',
+      'rewrite the auth module that sends all requests to api',
+    ]);
+    each('high', [
+      'rewrite all auth modules',
+      'rewrite all of our old auth modules',
+      'tất cả module cần viết lại',
+      'tất cả các module cần viết lại',
+      'viết lại module, tất cả luôn',
+      'viết lại giúp mình tất cả module thanh toán',
+      'module thanh toán cần viết lại tất cả',
+    ]);
+  });
+
+  it('locks the 3-example preset routing table in README.md', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'readme-preset-'));
+    try {
+      const preset = JSON.parse(
+        fs.readFileSync(path.join(REPO_ROOT, 'config/routing.preset.agy-claude.example.json'), 'utf8'),
+      );
+      for (const id of ['claude-opus', 'claude-sonnet']) {
+        preset.groups[id].disabled = false;
+      }
+      const configPath = path.join(dir, 'routing.json');
+      fs.writeFileSync(configPath, JSON.stringify(preset));
+      const route = (prompt: string, headroom?: string) => {
+        const args = [
+          path.join(REPO_ROOT, 'bin/the-core.ts'),
+          'route',
+          'auto',
+          '--prompt',
+          prompt,
+          '--config',
+          configPath,
+          '--dry-run',
+          '--json',
+          ...(headroom ? ['--provider-headroom', headroom] : []),
+        ];
+        const res = spawnSync(process.execPath, args, { encoding: 'utf8' });
+        assert.equal(res.status, 0, res.stderr);
+        return JSON.parse(res.stdout) as { effectiveTier: string; groupId: string };
+      };
+      const cases: Array<[string, string | undefined, string, string]> = [
+        ['Viết lại toàn bộ module thanh toán', undefined, 'high', 'carbon-deep'],
+        ['Viết lại toàn bộ module thanh toán', 'agy-cli=15,claude-cli=60', 'high', 'claude-opus'],
+        ['Thêm tính năng xuất CSV và viết test cho src/report.ts', undefined, 'medium', 'orchestrator-neon'],
+        ['Thêm tính năng xuất CSV và viết test cho src/report.ts', 'agy-cli=15,claude-cli=60', 'medium', 'claude-sonnet'],
+        ['rà soát bảo mật toàn bộ hệ thống', undefined, 'high', 'claude-opus'],
+        ['rà soát bảo mật toàn bộ hệ thống', 'agy-cli=80,claude-cli=30', 'high', 'carbon-deep'],
+      ];
+      for (const [prompt, headroom, expectedTier, expectedGroup] of cases) {
+        const out = route(prompt, headroom);
+        const label = `${prompt} (${headroom ?? 'no headroom'})`;
+        assert.equal(out.effectiveTier, expectedTier, label);
+        assert.equal(out.groupId, expectedGroup, label);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('stays fast on long tokens, whitespace and many clauses', () => {
+    const started = process.cpuUsage();
+    for (const prompt of [
+      `rewrite ${'a/'.repeat(25_000)}`,
+      `rewrite ${'a.'.repeat(25_000)}`,
+      `rewrite ${'app '.repeat(12_500)}`,
+      `rewrite ${'`'.repeat(50_000)}`,
+      `rewrite ${' '.repeat(50_000)}app`,
+      `rewrite ${'\n'.repeat(25_000)}app`,
+      'viết lại, '.repeat(5_000),
+      `${'đừng '.repeat(10_000)}viết lại`,
+      `rebuild ${'cache '.repeat(25_000)}foo`,
+      'rewrite '.repeat(6_000),
+      'rewrite app '.repeat(4_000),
+    ]) {
+      classifyPromptForTier(prompt);
+    }
+    detectRewriteWeight(`rewrite ${' '.repeat(50_000)}app`);
+    const used = process.cpuUsage(started);
+    const elapsed = (used.user + used.system) / 1000;
+    assert.ok(elapsed < 3000, `${elapsed.toFixed(0)}ms`);
   });
 });
