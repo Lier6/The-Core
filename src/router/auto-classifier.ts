@@ -1,4 +1,5 @@
 import type { TierName } from '../config/index.ts';
+import { detectRewriteWeight } from './rewrite-intent.ts';
 
 export type AutoRouteDimensionKey =
   | 'reasoningMarkers'
@@ -555,11 +556,13 @@ const STRONG_FLOOR_RULES = new Set([
   'rule:export_only',
   'floor:design_3d',
   'floor:cross_repo_arch',
+  'floor:rewrite_high',
 ]);
 
 const MEDIUM_FLOOR_RULES = new Set([
   'floor:code_implementation',
   'floor:detailed_plan',
+  'floor:rewrite_medium',
 ]);
 
 function computeConfidenceAndAmbiguity(params: {
@@ -587,6 +590,9 @@ function computeConfidenceAndAmbiguity(params: {
 
   if (floorRule === 'floor:long_unclassified') {
     return { confidence: 0.45, ambiguous: true };
+  }
+  if (floorRule === 'rule:rewrite_unnamed') {
+    return { confidence: 0.55, ambiguous: true, extraSignal: 'low_signal:no_object' };
   }
 
   if (floorRule !== undefined) {
@@ -627,6 +633,11 @@ function computeConfidenceAndAmbiguity(params: {
       ambiguous: true,
       extraSignal: 'low_signal:no_matches',
     };
+  }
+
+  // One weak clue and nothing that marks the task as light: do not sound sure about fast.
+  if (tier === 'fast' && evidenceDimCount === 1 && simpleHitCount === 0 && !isTypoOnly) {
+    return { confidence: 0.5, ambiguous: true, extraSignal: 'low_signal:weak_evidence' };
   }
 
   let minDistance: number;
@@ -907,7 +918,24 @@ export function classifyPromptForTier(
     signals.push(floorRule);
   }
 
-  const { confidence, ambiguous, extraSignal } = computeConfidenceAndAmbiguity({
+  // Redoing something is sized by its object, which keyword scoring cannot see.
+  const rewrite = isDesign3d || isExportOnly ? undefined : detectRewriteWeight(lower);
+  if (rewrite === 'high' || rewrite === 'high_unnamed') {
+    recommendedTier = 'high';
+    floorRule = rewrite === 'high' ? 'floor:rewrite_high' : 'rule:rewrite_unnamed';
+    simpleCapped = false;
+    signals.push(floorRule);
+  } else if (rewrite === 'medium' || rewrite === 'low') {
+    const lifted = maxTier(recommendedTier, rewrite);
+    if (lifted !== recommendedTier) {
+      recommendedTier = lifted;
+      floorRule = rewrite === 'medium' ? 'floor:rewrite_medium' : 'floor:small_code_request';
+      simpleCapped = false;
+      signals.push(floorRule);
+    }
+  }
+
+  let { confidence, ambiguous, extraSignal } = computeConfidenceAndAmbiguity({
     score,
     tier: recommendedTier,
     floorRule,
@@ -918,6 +946,13 @@ export function classifyPromptForTier(
     isTypoOnly,
     normalizedLength: normalized.length,
   });
+  // Rewording prose is a clear light task; a redo verb with nothing to redo is not.
+  if (rewrite === 'text' && recommendedTier === 'fast') {
+    [confidence, ambiguous, extraSignal] = [0.84, false, undefined];
+  } else if (rewrite === 'unclear') {
+    [confidence, ambiguous] = [Math.min(confidence, 0.5), true];
+    extraSignal ??= 'low_signal:no_object';
+  }
   if (extraSignal) {
     signals.push(extraSignal);
   }
@@ -979,7 +1014,8 @@ export function classifyPromptForTier(
   const isSystemWide =
     dimensions.scopeBreadth >= 0.5 || SYSTEM_WIDE_PATTERNS.some((re) => re.test(lower));
   const isDeepAuditSecurity = DEEP_AUDIT_SECURITY_PATTERNS.some((re) => re.test(lower));
-  const hasSystemMutation = imperativeHitCount >= 1 || SYSTEM_MUTATION_RE.test(lower);
+  const hasSystemMutation =
+    imperativeHitCount >= 1 || rewrite === 'high' || SYSTEM_MUTATION_RE.test(lower);
 
   if (isDesign3d) {
     workloadRole = 'deep_architect';
