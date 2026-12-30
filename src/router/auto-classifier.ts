@@ -340,7 +340,7 @@ const PERF_SYMPTOM_RE =
 const FEATURE_REQUEST_RE =
   /(?<![\p{L}\p{N}_])(?:thêm|làm|tạo|xây|viết)\s+(?:(?:cho|mình|giúp|một|1|cái|các|mấy|lại|luôn)\s+){0,3}(?:tính năng|chức năng|nút|trang|màn hình|form|api|endpoint|lệnh|bot)(?![\p{L}\p{N}_])|\b(?:them|lam|tao|xay|viet)\s+(?:(?:cho|minh|giup|mot|1|cai|cac)\s+){0,3}(?:tinh nang|chuc nang|nut|trang|man hinh|form|api|endpoint|lenh|bot)\b|\b(?:add|build|create|implement)\s+(?:(?:a|an|the|new|some)\s+){0,2}(?:\w+\s+){0,2}(?:feature|button|page|screen|form|endpoint|command|bot)s?\b/iu;
 
-const GIT_OPS_RE = /\b(?:commit|push|merge|rebase|deploy|pull request|tạo pr|tao pr)\b/iu;
+const GIT_OPS_RE = /\b(?:commit|push|merge|rebase|(?:re-?)?deploy|pull request|tạo pr|tao pr)\b/iu;
 const VISUAL_TWEAK_RE = /(?<![\p{L}\p{N}_])đổi\s+(?:màu|chữ|font|icon|logo|cỡ|tiêu đề|nội dung)|\bdoi\s+(?:mau|chu|font|icon|logo|co|tieu de|noi dung)\b|\bchange\s+(?:the\s+)?(?:\w+\s+){0,2}(?:colou?r|font|icon|logo|text|title|label)\b/iu;
 /** "tell me more" is a question, not an edit. */
 const ASK_MORE_RE = /(?:biết|nói|hỏi|kể|giải thích|tìm hiểu)\s+thêm/giu;
@@ -355,7 +355,7 @@ const SYSTEM_MUTATION_RE =
 /** Asking to look something up: one clue is all such a request has, and it is still clearly light. */
 const READ_ONLY_GIT_RE = /^git (?:status|log|diff|show|blame|rev-parse)\b[^;&|\n]{0,60}$/u;
 const LOOKUP_QUESTION_RE =
-  /^(?:where|which|what|who|when)\b|(?:ở đâu|\bo dau|là (?:file|cái) nào|\bla (?:file|cai) nao|bao nhiêu|\bbao nhieu)\s*\??$/u;
+  /^(?:where|which|what|who|when)\b.*\?$|(?:ở đâu|\bo dau|là (?:file|cái) nào|\bla (?:file|cai) nao|bao nhiêu|\bbao nhieu)\s*\??$/u;
 const LOOKUP_MAX_CHARS = 80;
 
 const IMAGE_ATTACHMENT_RE = /hình ảnh đính kèm|ảnh đính kèm|\[attached images?\]|attached image/i;
@@ -966,7 +966,7 @@ export function classifyPromptForTier(
   // Rewording prose is a clear light task; a redo verb with nothing to redo is not.
   if (rewrite === 'text' && recommendedTier === 'fast') {
     [confidence, ambiguous, extraSignal] = [0.84, false, undefined];
-  } else if (rewrite === 'unclear' && recommendedTier !== 'high') {
+  } else if (rewrite === 'unclear' && (recommendedTier === 'fast' || recommendedTier === 'low')) {
     [confidence, ambiguous] = [Math.min(confidence, 0.5), true];
     extraSignal ??= 'low_signal:no_object';
   }

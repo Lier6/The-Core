@@ -256,7 +256,7 @@ describe('auto classifier: rewrite / redo / port intent', () => {
       assert.equal(cls.ambiguous, false, prompt);
     }
     each('low', ['viết lại đoạn logic này']);
-    for (const prompt of ['viết lại bộ gửi email', 'rewrite the parser for email']) {
+    for (const prompt of ['viết lại bộ gửi email', 'rewrite the tokenizer for email']) {
       const cls = classifyPromptForTier(prompt);
       assert.equal(cls.recommendedTier, 'fast', prompt);
       assert.equal(cls.ambiguous, true, prompt);
@@ -714,6 +714,8 @@ describe('auto classifier: rewrite / redo / port intent', () => {
           prompt,
           '--config',
           configPath,
+          '--breaker-db',
+          path.join(dir, 'breaker.sqlite'),
           '--dry-run',
           '--json',
           ...(headroom ? ['--provider-headroom', headroom] : []),
@@ -763,6 +765,45 @@ describe('auto classifier: rewrite / redo / port intent', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('reads code nouns after a prose word as code', () => {
+    for (const prompt of ['rewrite the message parser', 'refactor the message handler']) {
+      assert.equal(detectRewriteWeight(prompt), 'medium', prompt);
+    }
+    for (const prompt of ['rewrite the email validator', 'viết lại email validator']) {
+      assert.equal(detectRewriteWeight(prompt), 'low', prompt);
+    }
+  });
+
+  it('does not size a text about a redo, or a build run again, as a rewrite', () => {
+    for (const prompt of [
+      'viết commit message cho đợt refactor hệ thống',
+      'write a commit message for the system refactor',
+      'soạn mô tả PR cho đợt viết lại toàn bộ backend',
+      'rebuild the app and redeploy',
+      'rebuild the project then commit',
+    ]) {
+      assert.equal(detectRewriteWeight(prompt.toLowerCase()), undefined, prompt);
+    }
+    assert.equal(tierOf('refactor the system then write a commit message'), 'high');
+    assert.equal(tierOf('viết tài liệu cho backend để viết lại toàn bộ hệ thống'), 'high');
+  });
+
+  it('keeps direct prose detection when a file ref precedes it in the clause', () => {
+    assert.equal(detectRewriteWeight('in src/a/very/long/path/name.ts rewrite the comment'), 'text');
+    assert.equal(detectRewriteWeight('rewrite the comment in src/a/very/long/path/name.ts'), 'text');
+  });
+
+  it('trusts an English lookup question only with a question mark', () => {
+    assert.equal(classifyPromptForTier('where is the config?').ambiguous, false);
+    assert.equal(classifyPromptForTier('where is the config').ambiguous, true);
+  });
+
+  it('leaves confidence alone when another floor already explains the tier', () => {
+    const cls = classifyPromptForTier('rewrite, then check git status in src/a.ts and run npm test');
+    assert.equal(cls.recommendedTier, 'medium');
+    assert.ok(!cls.signals.includes('low_signal:no_object'), cls.signals.join(','));
   });
 
   it('stays fast on long tokens, whitespace and many clauses', () => {

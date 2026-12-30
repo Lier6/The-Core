@@ -68,8 +68,8 @@ const PORT_TARGET_RE = new RegExp(
 /** English nouns (including ones Vietnamese borrows), head-last: "system prompt". */
 const ENGLISH_NOUNS: Readonly<Record<ObjectKind, string>> = {
   system: 'codebase|code base|application|app|backend|frontend|website|web|repository|repo|system|project|platform|engine|architecture|pipeline',
-  part: 'module|service|component|package|layer|flow|page|api|sdk|library|bot|daemon|server|client|ui|database|schema|router|adapter|queue|dashboard|logic|feature',
-  unit: 'function|method|file|class|line|test|script|query|regex|button|code block|snippet',
+  part: 'module|service|component|package|layer|flow|page|api|sdk|library|bot|daemon|server|client|ui|database|schema|router|adapter|queue|dashboard|logic|feature|parser|handler|controller|manager|worker|scheduler|generator',
+  unit: 'function|method|file|class|line|test|script|query|regex|button|code block|snippet|validator|formatter|serializer|helper',
   text: 'email|mail|comment|sentence|paragraph|message|title|caption|description|prompt|post|readme|docs|documentation|report|cv|slogan|copy|content',
 };
 
@@ -163,6 +163,14 @@ const DEF_BEFORE_RE =
 const DEF_AFTER_RE =
   /^\s*(?:["'`]\s*)?(?:(?:từ đầu|tu dau|from scratch|the ground up)\s+)?(?:là gì|la gi|nghĩa là|nghia la)(?![\p{L}\p{N}_])/u;
 
+/** "write a commit message for the … refactor": the redo is what the text is about, not the request. */
+const TEXT_ABOUT_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(?:viết|viet|soạn|soan|ghi|tạo|tao|write|draft|compose|prepare)\\s+(?:\\S+\\s+){0,3}?` +
+    '(?:commit message|commit msg|pr description|mô tả pr|mo ta pr|changelog|release notes?|email|thông báo|thong bao|báo cáo|bao cao|tài liệu|tai lieu|docs|summary|tóm tắt|tom tat)' +
+    '\\s+(?:cho|về|ve|for|about|on|describing)\\s+(?:(?!(?:để|to|and|và|va)\\s)\\S+\\s+){0,3}$',
+  'u',
+);
+
 /** Running a build again, unless the artifact word only qualifies code: "rebuild the cache layer". */
 const BUILD_ARTIFACT_RE =
   /^rebuil(?:d|ds|ding|t)\s+(?:the\s+)?(?:\w+\s+)?(?:index|cache|image|container)\b(?!(?:\s+(?:index|cache|image|container)){0,3}\s+(?:service|layer|module|system|component|pipeline|server|library)\b)/u;
@@ -189,7 +197,7 @@ const REWRITE_NOUN_RE = new RegExp(
 );
 /** "rebuild the project and run tests" runs the build again. */
 const REBUILD_AND_RUN_RE =
-  /(?<![\p{L}\p{N}_])rebuil(?:d|ds|ding|t)(?=\s+(?:the\s+)?(?:project|app|repo)(?:\s{0,3},)?\s+(?:(?:and|then|và|rồi|roi)\s+){0,2}(?:run(?:s|ning)?|test(?:s|ing)?|deploy(?:s|ing)?|restart(?:s|ing)?|chạy|chay)(?![\p{L}\p{N}_-]))/gu;
+  /(?<![\p{L}\p{N}_])rebuil(?:d|ds|ding|t)(?=\s+(?:the\s+)?(?:project|app|repo)(?:\s{0,3},)?\s+(?:(?:and|then|và|rồi|roi)\s+){0,2}(?:run(?:s|ning)?|test(?:s|ing)?|(?:re-?)?deploy(?:s|ing)?|restart(?:s|ing)?|commit(?:s|ting)?|push(?:es|ing)?|publish(?:es|ing)?|chạy|chay)(?![\p{L}\p{N}_-]))/gu;
 
 /** How far past a verb its object and scope are looked for. Keeps many-verb prompts linear. */
 const VERB_WINDOW = 400;
@@ -219,8 +227,8 @@ interface FoundObject {
 
 interface HeadMatch {
   kind: ObjectKind;
-  /** Start of the noun (or English noun run) in the input text. */
-  runStart: number;
+  /** What precedes the noun (or English noun run). Cut from the ref-blanked text, so its offsets hold. */
+  lead: string;
 }
 
 /** "`parseDate` in the app": the leading ref is the object, what follows only says where it is. */
@@ -254,7 +262,7 @@ function findHeadObject(text: string): HeadMatch | undefined {
   if (!text.trim()) return undefined;
   // Paths are blanked so "src/app.ts" is not read as an app.
   const prose = blankCodeRefs(text);
-  if (prose !== text && LEADING_REF_RE.test(prose)) return { kind: 'unit', runStart: 0 };
+  if (prose !== text && LEADING_REF_RE.test(prose)) return { kind: 'unit', lead: '' };
   const found: FoundObject[] = [];
   for (const { kind, english, re } of NOUN_MATCHERS) {
     for (const m of prose.matchAll(re)) {
@@ -264,14 +272,14 @@ function findHeadObject(text: string): HeadMatch | undefined {
   found.sort((a, b) => a.start - b.start || b.end - a.end);
   let head = found[0];
   if (head && isContainerNoun(prose, head.start)) head = undefined;
-  if (!head) return prose === text ? undefined : { kind: 'unit', runStart: 0 };
+  if (!head) return prose === text ? undefined : { kind: 'unit', lead: '' };
   const runStart = head.start;
   for (const next of found.slice(1)) {
     if (head.english && next.english && next.start >= head.end && NOUN_GAP_RE.test(prose.slice(head.end, next.start))) {
       head = next;
     }
   }
-  return { kind: head.kind, runStart };
+  return { kind: head.kind, lead: prose.slice(0, runStart) };
 }
 
 interface Clause {
@@ -329,7 +337,7 @@ function readClause(clause: string, previous: Clause | undefined): Clause {
     prevEnd = end;
 
     const beforeTail = before.slice(-120);
-    if (DEF_BEFORE_RE.test(beforeTail) || DEF_AFTER_RE.test(after)) continue;
+    if (DEF_BEFORE_RE.test(beforeTail) || DEF_AFTER_RE.test(after) || TEXT_ABOUT_RE.test(beforeTail)) continue;
     if (!verb.isPort && BUILD_ARTIFACT_RE.test(verb.text + after)) continue;
 
     const negated = NEGATED_RE.test(beforeTail) && !SUGGESTION_RE.test(beforeTail) && !MORE_THAN_RE.test(beforeTail);
@@ -359,8 +367,8 @@ function readClause(clause: string, previous: Clause | undefined): Clause {
     let weight: RewriteWeight;
     if (object === 'text') {
       const directText =
-        (afterObj !== undefined && DIRECT_TEXT_LEAD_RE.test(coreBeforeTarget.slice(0, afterObj.runStart))) ||
-        (afterObj === undefined && beforeObj !== undefined && DIRECT_TEXT_LEAD_RE.test(before.slice(0, beforeObj.runStart))) ||
+        (afterObj !== undefined && DIRECT_TEXT_LEAD_RE.test(afterObj.lead)) ||
+        (afterObj === undefined && beforeObj !== undefined && DIRECT_TEXT_LEAD_RE.test(beforeObj.lead)) ||
         (afterObj === undefined && beforeObj === undefined && inherited === 'text');
       if (directText || /cho (?:hay|mượt|gọn|dễ hiểu|lịch sự)/u.test(after)) weight = 'text';
       else weight = whole ? 'high_unnamed' : 'unclear';
