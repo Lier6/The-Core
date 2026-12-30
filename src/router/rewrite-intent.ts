@@ -28,15 +28,17 @@ const PORT_VERB_RE = new RegExp(word(PORT_VERBS), 'u');
 const PORT_VERB_GLOBAL_RE = new RegExp(word(PORT_VERBS), 'gu');
 
 const CONTRAST_FILLER = '(?:(?:hãy|hay|nên|nen|cứ|cu|chỉ|chi|just|please|actually|rather|instead)\\s+){0,2}';
-/** "and"/"or" and contrast words only split when another redo/port verb follows. Captured: split() keeps it. */
+/** "so rewrite", "so we should rewrite" ask for the work; "so we can …" states a goal. */
+const SO_LEAD = '(?:(?:we|you|i)\\s+(?:should|must|need to|have to)\\s+)?';
+/** "and"/"or", "so" and contrast words only split when another redo/port verb follows. Captured: split() keeps it. */
 const CLAUSE_SPLIT_RE = new RegExp(
-  `([,;!?\\n]|\\.(?=\\s|$)|${word('rồi|roi|sau đó|sau do|then')}|${word('và|and|hoặc|hoac|or')}(?=\\s+(?:${REDO_VERBS}|${PORT_VERBS}))|${word('mà|ma|nhưng|nhung|but|instead')}(?=\\s+${CONTRAST_FILLER}(?:${REDO_VERBS}|${PORT_VERBS})))`,
+  `([,;!?\\n]|\\.(?=\\s|$)|${word('rồi|roi|sau đó|sau do|then')}|${word('và|and|hoặc|hoac|or')}(?=\\s+(?:${REDO_VERBS}|${PORT_VERBS}))|${word('so')}(?=\\s+${SO_LEAD}(?:${REDO_VERBS}|${PORT_VERBS}))|${word('mà|ma|nhưng|nhung|but|instead')}(?=\\s+${CONTRAST_FILLER}(?:${REDO_VERBS}|${PORT_VERBS})))`,
   'u',
 );
 /** Separators across which a trailing scope-only phrase merges into the previous clause. */
 const LINKING_RE = /^(?:,|và|and)$/u;
 /** Separators across which a clause can inherit the previous clause's object. */
-const INHERIT_RE = /^(?:,|và|and|hoặc|hoac|or|mà|ma|nhưng|nhung|but|instead)$/u;
+const INHERIT_RE = /^(?:,|và|and|hoặc|hoac|or|mà|ma|nhưng|nhung|but|instead|then|rồi|roi|sau đó|sau do|so)$/u;
 /** Conjunctions across which a refusal covers both verbs: "đừng refactor và/hoặc viết lại". */
 const NEGATION_CARRY_RE = /^(?:và|and|hoặc|hoac|or)$/u;
 /** A clause that is nothing but a scope, "…, toàn bộ luôn": it belongs to the clause before. */
@@ -142,13 +144,13 @@ const SUGGESTION_RE =
 
 /** "chạy không được nên viết lại" reports a failure ("…, so rewrite"), it does not forbid. */
 const VI_NEG_GAP =
-  '(?:\\s+(?:có|co|cần|can|(?:được|duoc)(?!\\s+(?:nên|nen)\\s)|nên|nen|muốn|muon|phải|phai|bạn|ban|mình|minh|tôi|toi|tự|tu|ý|y|tiện|tien|tùy|tuy|động|dong|vội|voi|vàng|vang|cố|co|chỉ|chi|bao|giờ|gio|phép|phep|đi|di|lại|lai|thử|thu|ngay)){0,4}';
+  '(?:\\s+(?:có|co|cần|can|(?:được|duoc)(?!\\s+(?:nên|nen)\\s)|nên|nen|muốn|muon|phải|phai|bạn|ban|mình|minh|tôi|toi|tự|tu|ý|y|tiện|tien|tùy|tuy|động|dong|vội|voi|vàng|vang|cố|co|chỉ|chi|hoàn toàn|hoan toan|bao|giờ|gio|phép|phep|đi|di|lại|lai|thử|thu|ngay)){0,4}';
 const EN_NEG_GAP =
-  '(?:\\s+(?:want|need|have|try|trying|plan|planning|going|supposed|intend|intending|you|me|us|even|just|ever|yet|really|actually|blindly|automatically|silently|accidentally|bother|attempt|to|be)){0,4}';
+  '(?:\\s+(?:want|need|have|try|trying|plan|planning|going|supposed|intend|intending|you|me|us|even|just|ever|yet|really|actually|completely|entirely|fully|blindly|automatically|silently|accidentally|bother|attempt|to|be)){0,4}';
 
 /** "dung" is unaccented "đừng", but also the end of "nội dung", "ứng dụng", "xây dựng", "sử dụng", etc. */
 const NEGATED_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}_])(?:(?:đừng|không|khong|(?<!(?:ung|noi|nội|su|ap|tac|xay|xây) )dung|khỏi|khoi|chưa|chua|tránh|tranh|thay vì|thay vi|cấm|ngừng|ngung)${VI_NEG_GAP}|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not|wouldn'?t|would not|shouldn'?t|should not|mustn'?t|must not|can'?t|cannot|never|no need|without|avoid|instead of|rather than|stop)${EN_NEG_GAP})\\s*$`,
+  `(?<![\\p{L}\\p{N}_])(?:(?:đừng|không|khong|(?<!(?:ung|noi|nội|su|ap|tac|xay|xây|nguoi|tin|hinh|tuyen|tieu) )dung|khỏi|khoi|chưa|chua|tránh|tranh|thay vì|thay vi|cấm|ngừng|ngung)${VI_NEG_GAP}|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not|wouldn'?t|would not|shouldn'?t|should not|mustn'?t|must not|can'?t|cannot|never|no need|without|avoid|instead of|rather than|stop)${EN_NEG_GAP})\\s*$`,
   'u',
 );
 
@@ -168,9 +170,12 @@ const MORE_THAN_RE = /(?<![\p{L}\p{N}_])(?:không chỉ|khong chi|đừng chỉ|
 /** "undo/redo", "nút redo" and "redo button" name a feature; nothing is being redone. */
 const REDO_NOUN_RE =
   /(?<![\p{L}\p{N}_])(?:undo\s{0,3}(?:\/|,|&|and|và|va)\s{0,3}redo|(?:nút|nut)\s+redo|redo\s+(?:button|stack|history))(?![\p{L}\p{N}_])/gu;
-/** "rewrite rule(s)" and "URL rewrite" name a routing config, not a redo verb. */
+/**
+ * "URL rewrite" and "rewrite rule(s)" name a routing config. Without a lead-in that makes it a noun
+ * ("nginx …", "the …", "fix …", "… for the site"), "rewrite proxy server" is a request.
+ */
 const REWRITE_NOUN_RE =
-  /(?<![\p{L}\p{N}_])(?:url\s+rewrites?|rewrites?\s+(?:rules?|configs?|configuration|directives?|middleware|proxy|table|maps?))(?![\p{L}\p{N}_])/gu;
+  /(?<![\p{L}\p{N}_])(?:url\s+rewrites?|(?<=(?<![\p{L}\p{N}_])(?:url|nginx|a|an|the|this|that|these|those|my|our|your|its|các|những|fix|add|update|thêm|them|sửa|sua)\s{1,3})rewrites?\s+(?:rules?|configs?|configuration|directives?|middleware|proxy|table|maps?)|rewrites?\s+(?:rules?|directives?)(?=\s+(?:for|in|of)(?![\p{L}\p{N}_])))(?![\p{L}\p{N}_])/gu;
 /** "rebuild the project and run tests" runs the build again. */
 const REBUILD_AND_RUN_RE =
   /(?<![\p{L}\p{N}_])rebuild(?=\s+(?:the\s+)?(?:project|app|repo)(?:\s{0,3},)?\s+(?:(?:and|then|và|rồi|roi)\s+){0,2}(?:run|test|deploy|restart|chạy|chay)(?![\p{L}\p{N}_-]))/gu;

@@ -491,6 +491,76 @@ describe('auto classifier: rewrite / redo / port intent', () => {
     ]);
   });
 
+  it('does not read "người dùng" and similar compounds as "đừng"', () => {
+    each('high', [
+      'module nguoi dung viet lai toan bo',
+      'he thong tin dung viet lai toan bo',
+      'module hinh dung viet lai toan bo',
+      'module tuyen dung viet lai toan bo',
+      'module tieu dung viet lai toan bo',
+    ]);
+    assert.notEqual(tierOf('dung viet lai toan bo he thong'), 'high');
+  });
+
+  it('keeps a negation across completely / hoàn toàn', () => {
+    for (const prompt of [
+      "don't completely rewrite the whole backend",
+      "don't entirely rewrite the whole backend",
+      'never fully rewrite the whole backend',
+      'không hoàn toàn viết lại hệ thống',
+      'khong hoan toan viet lai he thong',
+    ]) {
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+  });
+
+  it('inherits the object across then, rồi, sau đó and so', () => {
+    each('high', [
+      'fix the auth module then rewrite it from scratch',
+      'sửa module thanh toán rồi viết lại từ đầu',
+      'xem module thanh toán sau đó viết lại toàn bộ',
+      'refactor failed so rewrite the whole backend',
+      'the build keeps breaking so we should rewrite the whole backend',
+      'the backend is messy so I need to rewrite it',
+    ]);
+  });
+
+  it('still treats "so we can" and "so that" as a goal, not a request', () => {
+    each('medium', [
+      'rewrite the auth module so we can refactor the whole system later',
+      'rewrite the auth module so that all of the app is faster',
+    ]);
+  });
+
+  it('reads "rewrite proxy server" as a verb and rewrite rules as a noun', () => {
+    each('high', ['rewrite proxy server from scratch']);
+    for (const prompt of [
+      'fix rewrite rules for the website',
+      'the rewrite rules for the website are broken',
+      'sửa rewrite rules cho website',
+      'thêm rewrite config cho website',
+      'rewrite rules for the website are broken',
+      'rewrite directives in the app config',
+    ]) {
+      assert.equal(detectRewriteWeight(prompt), undefined, prompt);
+    }
+  });
+
+  it('keeps an already-high prompt confident when the redo verb has no object', () => {
+    const cls = classifyPromptForTier('audit security and concurrency, refactor');
+    assert.equal(cls.recommendedTier, 'high');
+    assert.equal(cls.ambiguous, false);
+  });
+
+  it('does not treat a long question with one signal as a confident lookup', () => {
+    const prompt =
+      'where is the sqlite that we talked about the other day when we were looking around in the morning?';
+    assert.ok(prompt.length > 80);
+    const cls = classifyPromptForTier(prompt);
+    assert.equal(cls.recommendedTier, 'fast');
+    assert.equal(cls.ambiguous, true);
+  });
+
   it('locks the 3-example preset routing table in README.md', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'readme-preset-'));
     try {
@@ -519,14 +589,34 @@ describe('auto classifier: rewrite / redo / port intent', () => {
         assert.equal(res.status, 0, res.stderr);
         return JSON.parse(res.stdout) as { effectiveTier: string; groupId: string };
       };
-      const cases: Array<[string, string | undefined, string, string]> = [
-        ['Viết lại toàn bộ module thanh toán', undefined, 'high', 'carbon-deep'],
-        ['Viết lại toàn bộ module thanh toán', 'agy-cli=15,claude-cli=60', 'high', 'claude-opus'],
-        ['Thêm tính năng xuất CSV và viết test cho src/report.ts', undefined, 'medium', 'orchestrator-neon'],
-        ['Thêm tính năng xuất CSV và viết test cho src/report.ts', 'agy-cli=15,claude-cli=60', 'medium', 'claude-sonnet'],
-        ['rà soát bảo mật toàn bộ hệ thống', undefined, 'high', 'claude-opus'],
-        ['rà soát bảo mật toàn bộ hệ thống', 'agy-cli=80,claude-cli=30', 'high', 'carbon-deep'],
+      const exampleSection = ([file, heading, footer]: [string, string, string]) => {
+        const readme = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
+        const start = readme.indexOf(heading);
+        assert.ok(start >= 0, `${file} example section`);
+        return readme.slice(start, readme.indexOf(footer, start));
+      };
+      const sections = [
+        exampleSection(['README.md', '### 3 real examples', 'See `groupId`']),
+        exampleSection(['README.vi.md', '### 3 ví dụ chạy thật', 'Xem trường `groupId`']),
       ];
+      const casesOf = (section: string) => {
+        const commands = [...section.matchAll(/route auto --prompt "([^"]+)"(?: --provider-headroom (\S+))? --dry-run/g)];
+        const rows = section
+          .split('\n')
+          .filter((line) => line.startsWith('|'))
+          .slice(2)
+          .map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()));
+        assert.equal(rows.length, 3);
+        assert.equal(commands.length, rows.length * 2);
+        const groupIn = (cell: string) => [...cell.matchAll(/`([a-z]+(?:-[a-z]+)+)`/g)].at(-1)![1]!;
+        // Rows are in command order: each has one run without quota and one with it.
+        return commands.map((command, i): [string, string | undefined, string, string] => {
+          const [, tier, plain, withQuota] = rows[Math.floor(i / 2)]!;
+          const headroom = command[2];
+          return [command[1]!, headroom, tier!.replaceAll('`', ''), groupIn(headroom ? withQuota! : plain!)];
+        });
+      };
+      const cases = sections.flatMap(casesOf);
       for (const [prompt, headroom, expectedTier, expectedGroup] of cases) {
         const out = route(prompt, headroom);
         const label = `${prompt} (${headroom ?? 'no headroom'})`;

@@ -966,7 +966,7 @@ export function classifyPromptForTier(
   // Rewording prose is a clear light task; a redo verb with nothing to redo is not.
   if (rewrite === 'text' && recommendedTier === 'fast') {
     [confidence, ambiguous, extraSignal] = [0.84, false, undefined];
-  } else if (rewrite === 'unclear') {
+  } else if (rewrite === 'unclear' && recommendedTier !== 'high') {
     [confidence, ambiguous] = [Math.min(confidence, 0.5), true];
     extraSignal ??= 'low_signal:no_object';
   }
