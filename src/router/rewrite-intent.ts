@@ -21,15 +21,18 @@ const word = (body: string): string => `(?<![\\p{L}\\p{N}_])(?:${body})(?![\\p{L
 const REDO_VERBS =
   '(?:viết|làm|xây(?: dựng)?|thiết kế|tổ chức|cấu trúc) lại|(?:viet|lam|xay(?: dung)?|thiet ke|to chuc|cau truc) lai' +
   '|đập (?:đi )?(?:xây|làm|viết)(?: lại)?|dap (?:di )?(?:xay|lam|viet)(?: lai)?|tái cấu trúc|tai cau truc|đại tu|dai tu' +
-  '|re-?writ(?:e|ing)|redo|rebuild|re-?implement|overhaul|revamp|redesign|restructure|re-?architect|refactor|start over';
+  '|re-?writ(?:e|es|ing|ten)|re-?wrote|redo(?:es|ing|ne)?|rebuil(?:d|ds|ding|t)|re-?implement(?:s|ing|ed)?|overhaul(?:s|ing|ed)?|revamp(?:s|ing|ed)?|redesign(?:s|ing|ed)?|restructur(?:e|es|ing|ed)|re-?architect(?:s|ing|ed)?|refactor(?:s|ing|ed)?|start(?:s|ing)? over';
 const PORT_VERBS = 'chuyển|chuyen|port|migrate|convert|switch|move';
 const REDO_GLOBAL_RE = new RegExp(word(REDO_VERBS), 'gu');
 const PORT_VERB_RE = new RegExp(word(PORT_VERBS), 'u');
 const PORT_VERB_GLOBAL_RE = new RegExp(word(PORT_VERBS), 'gu');
 
 const CONTRAST_FILLER = '(?:(?:hãy|hay|nên|nen|cứ|cu|chỉ|chi|just|please|actually|rather|instead)\\s+){0,2}';
-/** "so rewrite", "so we should rewrite" ask for the work; "so we can …" states a goal. */
-const SO_LEAD = '(?:(?:we|you|i)\\s+(?:should|must|need to|have to)\\s+)?';
+/** "so rewrite", "so please/let's/we should rewrite" ask for the work; "so we can …" states a goal. */
+const SO_LEAD =
+  '(?:(?:now|please|just|actually|simply|better)\\s+){0,2}' +
+  "(?:(?:let'?s|let us|(?:we|you|i)(?:\\s+(?:should|must|need to|have to|ought to|better)|'ll|\\s+will))\\s+)?" +
+  '(?:(?:just|please|simply|completely|entirely|fully)\\s+){0,2}';
 /** "and"/"or", "so" and contrast words only split when another redo/port verb follows. Captured: split() keeps it. */
 const CLAUSE_SPLIT_RE = new RegExp(
   `([,;!?\\n]|\\.(?=\\s|$)|${word('rồi|roi|sau đó|sau do|then')}|${word('và|and|hoặc|hoac|or')}(?=\\s+(?:${REDO_VERBS}|${PORT_VERBS}))|${word('so')}(?=\\s+${SO_LEAD}(?:${REDO_VERBS}|${PORT_VERBS}))|${word('mà|ma|nhưng|nhung|but|instead')}(?=\\s+${CONTRAST_FILLER}(?:${REDO_VERBS}|${PORT_VERBS})))`,
@@ -56,7 +59,7 @@ const PORT_TARGET_RE = new RegExp(
     word(FRAMEWORK_WORDS) +
     '|' +
     word(
-      'react(?!\\s+(?:to\\s+(?:the|a|an|user|clicks?|changes?|events?|input|hover|scroll)|on\\s+(?:hover|click|scroll))(?![a-z]))|vue|angular|svelte|next(?:\\.js|js|(?!\\s+(?:week|sprint|month|year|day|quarter|release|step|page|tab|section|screen|column|row|line|item|version|phase|stage|milestone|time|to|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b))|nuxt|express(?:\\.js|js|(?!\\s+(?:checkout|delivery|shipping|mail|lane|mode)\\b))|fastify|nestjs|django|flask|fastapi|laravel|rails|spring(?!\\s+(?:\\d{4}|break|sale|campaign|collection|release|quarter|cleaning)\\b)|flutter|swift|kotlin|typescript|javascript|python|golang|go(?! (?:live|back))|rust|java|php',
+      'react(?!\\s+(?:to\\s+(?:the|a|an|user|clicks?|changes?|events?|input|hover|scroll)|on\\s+(?:hover|click|scroll))(?![a-z]))|vue|angular|svelte|next(?:\\.js|js|(?!\\s+(?:week|sprint|month|year|day|quarter|release|step|page|tab|section|screen|column|row|line|item|version|phase|stage|milestone|time|to|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b))|nuxt|express(?:\\.js|js|(?!\\s+(?:checkout|delivery|shipping|mail|lane|mode)\\b))|fastify|nestjs|django|flask|fastapi|laravel|rails|spring(?!\\s+(?:\\d{4}|break|sale|campaign|collection|release|quarter|cleaning)\\b)|flutter|swift|kotlin|typescript|javascript|python|golang|(?:(?<=(?:sang|qua|dùng|dung|using)\\s{1,3})go|go(?=$|[,.!?;:)]|\\s+(?:and|or|from|for|instead|before|after|so|but|because|lang(?:uage)?|code|v?\\d)(?![\\p{L}\\p{N}_])))|rust|java|php',
     ) +
     ')',
   'u',
@@ -150,7 +153,7 @@ const EN_NEG_GAP =
 
 /** "dung" is unaccented "đừng", but also the end of "nội dung", "ứng dụng", "xây dựng", "sử dụng", etc. */
 const NEGATED_RE = new RegExp(
-  `(?<![\\p{L}\\p{N}_])(?:(?:đừng|không|khong|(?<!(?:ung|noi|nội|su|ap|tac|xay|xây|nguoi|tin|hinh|tuyen|tieu) )dung|khỏi|khoi|chưa|chua|tránh|tranh|thay vì|thay vi|cấm|ngừng|ngung)${VI_NEG_GAP}|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not|wouldn'?t|would not|shouldn'?t|should not|mustn'?t|must not|can'?t|cannot|never|no need|without|avoid|instead of|rather than|stop)${EN_NEG_GAP})\\s*$`,
+  `(?<![\\p{L}\\p{N}_])(?:(?:đừng|không|khong|(?<!(?:ung|noi|nội|su|ap|tac|xay|xây|(?<!(?:cac|các|moi|mọi) )nguoi|tin|hinh|tuyen|tieu|chan|cong|chuyen|thong|van|tan|huu|kha|gia|dan) )dung|khỏi|khoi|chưa|chua|tránh|tranh|thay vì|thay vi|cấm|ngừng|ngung)${VI_NEG_GAP}|(?:don'?t|do not|doesn'?t|does not|didn'?t|did not|won'?t|will not|wouldn'?t|would not|shouldn'?t|should not|mustn'?t|must not|can'?t|cannot|never|no need|without|avoid|instead of|rather than|stop)${EN_NEG_GAP})\\s*$`,
   'u',
 );
 
@@ -162,7 +165,7 @@ const DEF_AFTER_RE =
 
 /** Running a build again, unless the artifact word only qualifies code: "rebuild the cache layer". */
 const BUILD_ARTIFACT_RE =
-  /^rebuild\s+(?:the\s+)?(?:\w+\s+)?(?:index|cache|image|container)\b(?!(?:\s+(?:index|cache|image|container)){0,3}\s+(?:service|layer|module|system|component|pipeline|server|library)\b)/u;
+  /^rebuil(?:d|ds|ding|t)\s+(?:the\s+)?(?:\w+\s+)?(?:index|cache|image|container)\b(?!(?:\s+(?:index|cache|image|container)){0,3}\s+(?:service|layer|module|system|component|pipeline|server|library)\b)/u;
 
 /** "không chỉ …" / "don't just …" ask for more than the verb, they do not refuse it. */
 const MORE_THAN_RE = /(?<![\p{L}\p{N}_])(?:không chỉ|khong chi|đừng chỉ|don'?t just|do not just|not just)\s*$/u;
@@ -174,11 +177,19 @@ const REDO_NOUN_RE =
  * "URL rewrite" and "rewrite rule(s)" name a routing config. Without a lead-in that makes it a noun
  * ("nginx …", "the …", "fix …", "… for the site"), "rewrite proxy server" is a request.
  */
-const REWRITE_NOUN_RE =
-  /(?<![\p{L}\p{N}_])(?:url\s+rewrites?|(?<=(?<![\p{L}\p{N}_])(?:url|nginx|a|an|the|this|that|these|those|my|our|your|its|các|những|fix|add|update|thêm|them|sửa|sua)\s{1,3})rewrites?\s+(?:rules?|configs?|configuration|directives?|middleware|proxy|table|maps?)|rewrites?\s+(?:rules?|directives?)(?=\s+(?:for|in|of)(?![\p{L}\p{N}_])))(?![\p{L}\p{N}_])/gu;
+const REWRITE_NOUN_LEAD =
+  'url|nginx|apache|caddy|haproxy|cloudflare|traefik|iis|htaccess|http|route|path' +
+  '|a|an|the|this|that|these|those|my|our|your|its|(?<!of )all|some|any|no|new|old|existing|broken|custom|các|cac|những|nhung|mấy' +
+  '|fix|add|update|check|debug|remove|delete|drop|edit|read|list|show|inspect|test|verify|enable|disable|configure|create|write|parse|load|clear|clean|review|audit|explain|find|search|see|view|get|print|dump|change|modify|adjust|keep' +
+  '|sửa|sua|thêm|them|xóa|xoa|bỏ|bo|kiểm tra(?: lại)?|kiem tra(?: lai)?|xem|đọc|doc|tìm|tim|cập nhật|cap nhat|chỉnh|chinh|bật|bat|tắt|tat|tạo|tao|viết|viet' +
+  '|in|of|for|on|with|about|from|into|using|via|trong|của|cua|cho|về|ve|với|voi|ở';
+const REWRITE_NOUN_RE = new RegExp(
+  `(?<![\\p{L}\\p{N}_])(?:url\\s+rewrites?|(?<=(?<![\\p{L}\\p{N}_])(?:${REWRITE_NOUN_LEAD})\\s{1,3})rewrites?\\s+(?:rules?|configs?|configuration|directives?|middleware|proxy|table|maps?)|rewrites?\\s+directives?(?=\\s+(?:for|in|of)(?![\\p{L}\\p{N}_]))|rewrites?\\s+rules?(?=\\s+(?:for|in|of)\\s+[^,;.!?\\n]{1,60}\\b(?:is|are|was|were|don'?t|doesn'?t|didn'?t|won'?t|can'?t|fail(?:s|ed)?|break(?:s|ing)?|broke|broken|cause(?:s|d)?|work(?:s|ed|ing)?|seem(?:s)?|look(?:s)?)\\b))(?![\\p{L}\\p{N}_])`,
+  'gu',
+);
 /** "rebuild the project and run tests" runs the build again. */
 const REBUILD_AND_RUN_RE =
-  /(?<![\p{L}\p{N}_])rebuild(?=\s+(?:the\s+)?(?:project|app|repo)(?:\s{0,3},)?\s+(?:(?:and|then|và|rồi|roi)\s+){0,2}(?:run|test|deploy|restart|chạy|chay)(?![\p{L}\p{N}_-]))/gu;
+  /(?<![\p{L}\p{N}_])rebuil(?:d|ds|ding|t)(?=\s+(?:the\s+)?(?:project|app|repo)(?:\s{0,3},)?\s+(?:(?:and|then|và|rồi|roi)\s+){0,2}(?:run(?:s|ning)?|test(?:s|ing)?|deploy(?:s|ing)?|restart(?:s|ing)?|chạy|chay)(?![\p{L}\p{N}_-]))/gu;
 
 /** How far past a verb its object and scope are looked for. Keeps many-verb prompts linear. */
 const VERB_WINDOW = 400;
@@ -216,6 +227,27 @@ interface HeadMatch {
 const LEADING_REF_RE =
   /^\s*(?:(?:the|this|that|these|those|my|our|your|its|toàn bộ|toan bo|cả)\s+){0,3}_\s+(?:in|of|from|for|trong|của|cua|ở|cho)(?![\p{L}\p{N}_])/u;
 
+const CONTAINER_PREP_RE = new RegExp(word('in|of|for|from|on|trong|của|cua|ở'), 'u');
+const NON_OBJECT_PHRASES_RE = new RegExp(word('toàn bộ|toan bo|tất cả|tat ca|hoàn toàn|hoan toan'), 'gu');
+const NON_OBJECT_WORDS = new Set([
+  'the', 'a', 'an', 'this', 'that', 'these', 'those', 'my', 'our', 'your', 'its',
+  'all', 'everything', 'every', 'whole', 'entire', 'full', 'most',
+  'it', 'them', 'what', 'which', 'who', 'is', 'are', 'was', 'were', 'be', 'being', 'been',
+  'toàn', 'toan', 'cả', 'hết', 'het', 'cái', 'cai', 'các', 'cac', 'những', 'nhung', 'mấy', 'một', 'mot',
+  'giúp', 'giup', 'giùm', 'gium', 'hộ', 'ho', 'cho', 'mình', 'minh', 'tôi', 'toi', 'bạn', 'ban', 'em', 'anh',
+  'lại', 'lai', 'đi', 'di', 'nhé', 'nhe', 'nha',
+  'please', 'just', 'only', 'really', 'also', 'too', 'here', 'there',
+]);
+
+function isContainerNoun(prose: string, nounStart: number): boolean {
+  const prefix = prose.slice(0, nounStart);
+  const prep = CONTAINER_PREP_RE.exec(prefix);
+  if (!prep) return false;
+  const beforePrep = prefix.slice(0, prep.index).replace(NON_OBJECT_PHRASES_RE, ' ').trim();
+  if (!beforePrep) return false;
+  return beforePrep.split(/[\s,:]+/u).some((token) => token.length > 0 && !NON_OBJECT_WORDS.has(token));
+}
+
 /** The thing being redone: a leading code ref, else the first noun or the last one of an English noun run. */
 function findHeadObject(text: string): HeadMatch | undefined {
   if (!text.trim()) return undefined;
@@ -230,6 +262,7 @@ function findHeadObject(text: string): HeadMatch | undefined {
   }
   found.sort((a, b) => a.start - b.start || b.end - a.end);
   let head = found[0];
+  if (head && isContainerNoun(prose, head.start)) head = undefined;
   if (!head) return prose === text ? undefined : { kind: 'unit', runStart: 0 };
   const runStart = head.start;
   for (const next of found.slice(1)) {
@@ -244,6 +277,7 @@ interface Clause {
   weight?: RewriteWeight;
   /** What this clause is about, for a following clause that names nothing. */
   object?: ObjectKind;
+  hasOwnObject?: boolean;
   redo: boolean;
   negated: boolean;
 }
@@ -305,7 +339,12 @@ function readClause(clause: string, previous: Clause | undefined): Clause {
     const afterObj = findHeadObject(coreBeforeTarget);
     const beforeObj = afterObj ? undefined : findHeadObject(before);
     const object = afterObj?.kind ?? beforeObj?.kind ?? inherited;
-    const result: Clause = { object, redo: true, negated };
+    const result: Clause = {
+      object,
+      hasOwnObject: afterObj !== undefined || beforeObj !== undefined,
+      redo: true,
+      negated,
+    };
 
     if (negated) {
       lastNegated = result;
@@ -368,11 +407,12 @@ export function detectRewriteWeight(lower: string): RewriteWeight | undefined {
   for (const { text, separator } of clauses) {
     if (!text.trim()) {
       if (!INHERIT_RE.test(separator)) previous = undefined;
+      else if (previous?.negated && !NEGATION_CARRY_RE.test(separator)) previous = { ...previous, negated: false };
       continue;
     }
     const read = readClause(text, INHERIT_RE.test(separator) ? previous : undefined);
     // "đừng refactor và/hoặc viết lại": the refusal covers both verbs.
-    if (previous?.negated && NEGATION_CARRY_RE.test(separator)) {
+    if (previous?.negated && !previous.hasOwnObject && NEGATION_CARRY_RE.test(separator)) {
       read.negated = true;
       delete read.weight;
     }

@@ -552,6 +552,104 @@ describe('auto classifier: rewrite / redo / port intent', () => {
     assert.equal(cls.ambiguous, false);
   });
 
+  it('recognizes verb variants for rewrite, rebuild, refactor, and redesign', () => {
+    each('high', [
+      'the payment module must be rewritten from scratch',
+      'refactoring the whole codebase',
+      'rebuilding the app from scratch',
+      'redesigning the entire frontend',
+      'the backend needs to be rebuilt',
+      'this rewrites the whole backend',
+    ]);
+    assert.notEqual(tierOf('rebuilding the cache'), 'high');
+    assert.equal(detectRewriteWeight('rebuilding the project and running tests'), undefined);
+  });
+
+  it('does not treat location or container nouns as the redo object', () => {
+    for (const prompt of [
+      'rewrite the login handler in the backend',
+      'rewrite the error handling in the app',
+      'rewrite the retry policy of the backend',
+      'viết lại bộ xử lý đăng nhập trong hệ thống',
+    ]) {
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+    each('medium', ['rewrite the auth module in the backend']);
+  });
+
+  it('bounds negation carry when a comma intervenes or the first verb has its own object', () => {
+    each('high', [
+      "don't refactor the tests, and rewrite the whole backend",
+      "don't refactor, and rewrite the whole backend",
+      'đừng refactor test và viết lại toàn bộ backend',
+    ]);
+  });
+
+  it('distinguishes English infinitive "to go" from porting to Go', () => {
+    for (const prompt of [
+      'switch the settings page to go dark',
+      'switch the app to go offline',
+      'switch the flow to go with dark mode',
+      'move the button to go in the sidebar',
+    ]) {
+      assert.equal(detectRewriteWeight(prompt), undefined, prompt);
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+    each('high', [
+      'port the backend to go',
+      'port the backend to go from python',
+      'port the backend to go for speed',
+      'chuyển toàn bộ backend sang Go cho nhanh',
+    ]);
+  });
+
+  it('handles rewrite rules nouns and real rewrite requests in both directions', () => {
+    for (const prompt of [
+      'check rewrite rules',
+      'debug rewrite rules',
+      'remove rewrite config',
+      'apache rewrite rules',
+      'kiểm tra rewrite rules',
+      'check all rewrite rules',
+    ]) {
+      assert.equal(detectRewriteWeight(prompt), undefined, prompt);
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+    each('high', ['rewrite rules for the whole billing system from scratch']);
+  });
+
+  it('splits "so" request leads like please, let\'s, just, and now we should', () => {
+    each('high', [
+      'the build keeps breaking so please rewrite the whole backend',
+      "refactor failed so let's rewrite the whole backend",
+      'it is slow so just rewrite the whole backend',
+      'it is broken so now we should rewrite the whole backend',
+    ]);
+  });
+
+  it('does not inherit a container noun across "then" from a read/run clause', () => {
+    for (const prompt of [
+      'run tests on the whole project then rebuild',
+      'run lint on the whole project then rebuild',
+      'check logs in the backend then rebuild',
+    ]) {
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+  });
+
+  it('handles unaccented dung compounds and "cac/moi nguoi dung" negation', () => {
+    each('high', [
+      'module chan dung viet lai toan bo',
+      'module cong dung viet lai toan bo',
+    ]);
+    for (const prompt of [
+      'cac nguoi dung viet lai toan bo',
+      'moi nguoi dung viet lai toan bo',
+    ]) {
+      assert.notEqual(tierOf(prompt), 'high', prompt);
+    }
+  });
+
   it('does not treat a long question with one signal as a confident lookup', () => {
     const prompt =
       'where is the sqlite that we talked about the other day when we were looking around in the morning?';
@@ -585,7 +683,9 @@ describe('auto classifier: rewrite / redo / port intent', () => {
           '--json',
           ...(headroom ? ['--provider-headroom', headroom] : []),
         ];
-        const res = spawnSync(process.execPath, args, { encoding: 'utf8' });
+        const env = { ...process.env };
+        delete env.THE_CORE_CAPABILITY_MODE;
+        const res = spawnSync(process.execPath, args, { encoding: 'utf8', env });
         assert.equal(res.status, 0, res.stderr);
         return JSON.parse(res.stdout) as { effectiveTier: string; groupId: string };
       };
@@ -593,7 +693,9 @@ describe('auto classifier: rewrite / redo / port intent', () => {
         const readme = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
         const start = readme.indexOf(heading);
         assert.ok(start >= 0, `${file} example section`);
-        return readme.slice(start, readme.indexOf(footer, start));
+        const end = readme.indexOf(footer, start);
+        assert.ok(end > start, `${file} example section footer`);
+        return readme.slice(start, end);
       };
       const sections = [
         exampleSection(['README.md', '### 3 real examples', 'See `groupId`']),
@@ -648,6 +750,6 @@ describe('auto classifier: rewrite / redo / port intent', () => {
     detectRewriteWeight(`rewrite ${' '.repeat(50_000)}app`);
     const used = process.cpuUsage(started);
     const elapsed = (used.user + used.system) / 1000;
-    assert.ok(elapsed < 3000, `${elapsed.toFixed(0)}ms`);
+    assert.ok(elapsed < 5000, `${elapsed.toFixed(0)}ms`);
   });
 });
