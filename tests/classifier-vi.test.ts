@@ -32,6 +32,30 @@ describe('auto classifier: Vietnamese input and common under-routing', () => {
     }
   });
 
+  it('treats data loss and odd behavior as a bug even without the word for it', () => {
+    for (const prompt of [
+      'Ưu hoá memory cho từng project, hiện giờ đang có biện tượng xong task là xoá luôn',
+      'uu hoa memory, dang co hien tuong xong task la xoa luon',
+      'sửa app, ghi chú cứ tự động xoá',
+      'chỉnh lại memory, làm xong task là mất',
+      'sửa phần lưu, cấu hình bị mất sau khi restart',
+      'fix the notes page, my notes keep getting deleted',
+      'update the cache, the session disappears after login',
+    ]) {
+      const res = classifyPromptForTier(prompt);
+      assert.equal(res.recommendedTier, 'medium', `${prompt}: ${res.reason}`);
+    }
+    for (const prompt of [
+      'xoá file tạm trong thư mục build',
+      'đổi chữ thông báo khi bị mất mạng',
+      'xong task thì xoá luôn nhánh cũ',
+      'thêm cột tình trạng vào bảng',
+      'tối ưu truy vấn, đảm bảo không bị mất dữ liệu',
+    ]) {
+      assert.ok(!classifyPromptForTier(prompt).signals.includes('floor:debug_symptom'), prompt);
+    }
+  });
+
   it('does not leave optimize, debug or small code requests on fast', () => {
     const cases: Array<[string, string]> = [
       ['ưu hóa phần này, sau đó update readme của core và assistant', 'medium'],

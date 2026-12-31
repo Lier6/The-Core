@@ -332,6 +332,27 @@ function maxTier(a: TierName, b: TierName): TierName {
 const DEBUG_SYMPTOM_RE =
   /\b(?:crashes|crashed|crashing|hangs?|frozen|freezing)\b|\bfind out why\b|\bstack ?trace\b|\b(?:TypeError|ReferenceError|SyntaxError|RangeError|URIError|EvalError|UnhandledPromiseRejection|AssertionError|Traceback|Segmentation fault|SIGSYS|SIGSEGV|OOM|ENOENT|EACCES|ECONNREFUSED|ETIMEDOUT|EADDRINUSE)\b|\bexit code\s+[1-9]\d*\b|\bHTTP\s*5\d\d\b|\b(?:doesn'?t|does not|not)\s+work(?:ing)?\b|\bthrows?\s+(?:an?\s+)?error\b|không\s+chạy(?:\s+được)?|\bkhong\s+chay(?:\s+duoc)?\b|chạy\s+không\s+ra|\bchay\s+khong\s+ra\b|không\s+hoạt\s+động|\bkhong\s+hoat\s+dong\b|không\s+phản\s+hồi|\bkhong\s+phan\s+hoi\b|bị\s+(?:crash|treo|lỗi|sập|văng|đơ|kẹt|lệch)|\bbi\s+(?:crash|treo|loi|sap|vang|do|ket|lech)\b|tìm nguyên nhân|\btim nguyen nhan\b|báo lỗi|\bbao loi\b|sửa\s+lỗi|\bsua\s+loi\b/iu;
 
+const LOSS_VI = 'mất|x(?:óa|oá)|quên|reset|ghi đè|biến mất|tắt|thoát';
+const LOSS_PLAIN = 'mat|xoa|quen|reset|ghi de|bien mat|tat|thoat';
+/** Things that go away or happen on their own: a bug report that never says "lỗi". */
+const UNEXPECTED_BEHAVIOR_RE = new RegExp(
+  [
+    '(?:có|bị|gặp|xảy ra)\\s+(?:cái\\s+)?(?:hiện|biện)\\s+tượng',
+    '(?:đang|bị|gặp)\\s+(?:có\\s+)?tình trạng',
+    `(?<!(?:không|khỏi|tránh|chưa|khi|nếu|lúc)\\s+)bị\\s+(?:tự\\s+(?:động\\s+)?)?(?:${LOSS_VI})`,
+    `(?:đang|cứ|lại|toàn|hay)\\s+tự\\s+(?:động\\s+)?(?:${LOSS_VI})`,
+    '(?:xong|lại)\\s+(?:[^\\s.,;]+\\s+){0,3}(?:là|thì)\\s+(?:bị\\s+)?(?:mất|quên|biến mất)',
+    '(?:co|bi|gap|xay ra)\\s+(?:cai\\s+)?(?:hien|bien)\\s+tuong',
+    '(?:dang|bi|gap)\\s+(?:co\\s+)?tinh trang',
+    `(?<!(?:khong|khoi|tranh|chua|khi|neu|luc)\\s+)bi\\s+(?:tu\\s+(?:dong\\s+)?)?(?:${LOSS_PLAIN})`,
+    `(?:dang|cu|lai|toan|hay)\\s+tu\\s+(?:dong\\s+)?(?:${LOSS_PLAIN})`,
+    '(?:keeps?|kept)\\s+(?:deleting|losing|forgetting|resetting|disappearing)',
+    '(?:gets?|got|getting)\\s+(?:lost|deleted|wiped|reset|overwritten)',
+    'disappear(?:s|ed|ing)',
+  ].map((p) => `(?<![\\p{L}\\p{N}_])(?:${p})(?![\\p{L}\\p{N}_])`).join('|'),
+  'iu',
+);
+
 /** Slowness needs investigation just like a crash does. */
 const PERF_SYMPTOM_RE =
   /(?:load|tải|chạy|web|app|trang|query|truy vấn|bot|server|máy|phản hồi)[^.\n]{0,40}(?<![\p{L}\p{N}_])(?:chậm|lag|giật)(?![\p{L}\p{N}_])|\b(?:load|chay|web|app|trang|query|bot|server|may)\b[^.\n]{0,40}\b(?:cham|lag|giat)\b|\b(?:is|are|runs?|loads?|loading|too|very|so)\s+(?:\w+\s+)?slow(?:ly)?\b/iu;
@@ -813,7 +834,7 @@ export function classifyPromptForTier(
   } else if (
     (recommendedTier === 'fast' || recommendedTier === 'low') &&
     !isTypoOnly &&
-    (DEBUG_SYMPTOM_RE.test(lower) || PERF_SYMPTOM_RE.test(lower))
+    (DEBUG_SYMPTOM_RE.test(lower) || PERF_SYMPTOM_RE.test(lower) || UNEXPECTED_BEHAVIOR_RE.test(lower))
   ) {
     recommendedTier = 'medium';
     floorRule = 'floor:debug_symptom';
