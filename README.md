@@ -111,6 +111,8 @@ node bin/the-core.ts radar scan [--dry-run] --json
 
 `radar scan` considers repositories in any language (add `languages` to a profile to limit it) and reads up to 3 GitHub result pages when the first has too few new repos.
 
+The radar config has two optional settings, both off by default: `"rankBy": "relevance"` orders repositories by how many topics/keywords they mention (name, description, topics) before the results are cut; `"avoidTerms": [...]` drops repositories that mention any of those words. Each result carries `createdAt`, `ownerType` and `fastStars` (at most 90 days old and averaging 100+ stars a day; only an estimate, since there is no star history).
+
 A generated skill is described by its topic and lesson titles (240 characters at most) and lists source lessons by ID only. A pending candidate is rewritten when its description changes; approved and rejected ones are kept.
 
 **Checks and handoff**

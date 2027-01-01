@@ -32,6 +32,8 @@ const MAX_SEARCH_RESPONSE_BYTES = 512 * 1024;
 const MAX_README_RESPONSE_BYTES = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 10_000;
 const DAY_MS = 86_400_000;
+const FAST_STARS_MAX_AGE_DAYS = 90;
+const FAST_STARS_PER_DAY = 100;
 
 interface FixtureFile {
   repos: RadarRepoRaw[];
@@ -83,6 +85,25 @@ function computeRepoScore(
   const licenseId = raw.license?.spdx_id ?? '';
   const licenseBonus = /^(MIT|Apache-2\.0|BSD-2-Clause|BSD-3-Clause|ISC)$/i.test(licenseId) ? 5 : 0;
   return Number((starScore + recencyScore + profileBonus + licenseBonus).toFixed(2));
+}
+
+/** "discord-bot" also matches "Discord bot", "discord_bot" and the plural. Expects lower-cased text. */
+function mentions(text: string, term: string): boolean {
+  const pattern = term.toLowerCase().split(/[\s_-]+/).filter(Boolean)
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('[\\s_-]*');
+  return pattern !== '' && new RegExp(`(^|[^a-z0-9])${pattern}s?($|[^a-z0-9])`).test(text);
+}
+
+function repoText(raw: RadarRepoRaw): string {
+  return [raw.full_name, raw.description ?? '', ...(raw.topics ?? [])].join(' ').toLowerCase();
+}
+
+function isFastStars(raw: RadarRepoRaw, nowMs: number): boolean {
+  const createdMs = Date.parse(raw.created_at ?? '');
+  if (!Number.isFinite(createdMs)) return false;
+  const ageDays = Math.max(1, (nowMs - createdMs) / DAY_MS);
+  return ageDays <= FAST_STARS_MAX_AGE_DAYS && raw.stargazers_count / ageDays >= FAST_STARS_PER_DAY;
 }
 
 function resolveSeenFilePath(rootDir: string): string {
@@ -294,7 +315,15 @@ export async function scanHotRepos(options: RadarScanOptions): Promise<RadarScan
     excludeSet.has(raw.full_name.toLowerCase())
     || (config.excludeArchived && Boolean(raw.archived))
     || (config.excludeForks && Boolean(raw.fork))
-    || raw.stargazers_count < minStars;
+    || raw.stargazers_count < minStars
+    || (config.avoidTerms ?? []).some((term) => mentions(repoText(raw), term));
+  const byRelevance = config.rankBy === 'relevance';
+  const terms = byRelevance
+    ? [...new Set(activeProfiles.flatMap((p) => [...p.topics, ...(p.keywords ?? [])]).map((t) => t.toLowerCase()))]
+    : [];
+  const countHits = (raw: RadarRepoRaw): number => terms.filter((term) => mentions(repoText(raw), term)).length;
+  // Weak matches must not end the paging early: the caller would drop them anyway.
+  const neededHits = Math.min(2, terms.length);
   const isSeen = (key: string): boolean => !includeSeen && Boolean(seenState.repos[key]);
   const warnings: string[] = [];
   const aggregates = new Map<string, CandidateAggregate>();
@@ -373,7 +402,7 @@ export async function scanHotRepos(options: RadarScanOptions): Promise<RadarScan
               continue;
             }
             aggregates.set(key, { raw, matchedProfiles: new Set([profile.id]) });
-            if (!isExcluded(raw) && !isSeen(key)) usable++;
+            if (!isExcluded(raw) && !isSeen(key) && countHits(raw) >= neededHits) usable++;
           }
           if (items.length < SEARCH_PAGE_SIZE) break;
         } catch (err) {
@@ -397,7 +426,7 @@ export async function scanHotRepos(options: RadarScanOptions): Promise<RadarScan
 
   let skippedSeenCount = 0;
   let skippedExcludedCount = 0;
-  const scored: Array<{ raw: RadarRepoRaw; matchedProfiles: string[]; score: number }> = [];
+  const scored: Array<{ raw: RadarRepoRaw; matchedProfiles: string[]; score: number; hits: number }> = [];
   const pushedCutoffMs = nowMs - windowDays * DAY_MS;
 
   for (const [key, agg] of aggregates.entries()) {
@@ -422,10 +451,11 @@ export async function scanHotRepos(options: RadarScanOptions): Promise<RadarScan
       raw,
       matchedProfiles,
       score: computeRepoScore(raw, matchedProfiles.length, nowMs, windowDays),
+      hits: countHits(raw),
     });
   }
 
-  scored.sort((a, b) => b.score - a.score || b.raw.stargazers_count - a.raw.stargazers_count || a.raw.full_name.localeCompare(b.raw.full_name));
+  scored.sort((a, b) => b.hits - a.hits || b.score - a.score || b.raw.stargazers_count - a.raw.stargazers_count || a.raw.full_name.localeCompare(b.raw.full_name));
   const picked = scored.slice(0, limit);
 
   const items: RadarRepoItem[] = [];
@@ -470,6 +500,9 @@ export async function scanHotRepos(options: RadarScanOptions): Promise<RadarScan
       license: entry.raw.license?.spdx_id?.trim() || null,
       topics: (entry.raw.topics ?? []).slice(0, 10),
       pushedAt: entry.raw.pushed_at?.trim() || null,
+      createdAt: entry.raw.created_at?.trim() || null,
+      ownerType: entry.raw.owner?.type === 'Organization' || entry.raw.owner?.type === 'User' ? entry.raw.owner.type : null,
+      fastStars: isFastStars(entry.raw, nowMs),
       matchedProfiles: entry.matchedProfiles,
       score: entry.score,
       signals: extracted.signals,

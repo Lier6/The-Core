@@ -377,6 +377,67 @@ describe('Weekly Hot-Repo Radar (zero-dep, read-only, fail-closed)', () => {
     }
   });
 
+  it('ranks by relevance before the cut, drops avoided repos, pages past weak matches and reports origin', async () => {
+    const root = makeTempRoot();
+    const nowMs = Date.parse('2026-12-23T00:00:00Z');
+    const repo = (name: string, stars: number, description: string, extra: Record<string, unknown> = {}) => ({
+      full_name: `acme/${name}`,
+      html_url: `https://github.com/acme/${name}`,
+      description,
+      stargazers_count: stars,
+      topics: ['sqlite'],
+      pushed_at: '2026-12-21T00:00:00Z',
+      ...extra,
+    });
+    const first = [
+      repo('awesome-sqlite', 90_000, 'Awesome list for a Discord bot'),
+      ...Array.from({ length: 49 }, (_, n) => repo(`weak${n}`, 50_000 - n, 'database')),
+    ];
+    const second = [
+      repo('fit', 150, 'A Discord bot storing data in SQLite', {
+        created_at: '2026-12-22T00:00:00Z', owner: { type: 'Organization' },
+      }),
+    ];
+    const urls: string[] = [];
+    const fetchImpl: RadarFetchLike = async (url) => {
+      urls.push(url);
+      const items = new URL(url).searchParams.get('page') === '1' ? first : second;
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify({ items }) };
+    };
+    const scan = async (extra: Record<string, unknown>) => {
+      urls.length = 0;
+      const configPath = path.join(root, 'config', 'rank.json');
+      fs.writeFileSync(configPath, JSON.stringify({
+        schemaVersion: 1,
+        fetchReadme: false,
+        profiles: [{ id: 'p1', label: 'P1', topics: ['sqlite'], keywords: ['discord-bot'] }],
+        ...extra,
+      }));
+      return (await scanHotRepos({ rootDir: root, configPath, limit: 2, noState: true, nowMs, env: {}, fetchImpl })).items;
+    };
+    try {
+      const plain = await scan({});
+      assert.deepEqual(plain.map((i) => i.repoFullName), ['acme/awesome-sqlite', 'acme/weak0']);
+      assert.equal(urls.length, 1);
+      assert.deepEqual([plain[1].createdAt, plain[1].ownerType, plain[1].fastStars], [null, null, false]);
+
+      const ranked = await scan({ rankBy: 'relevance', avoidTerms: ['awesome'] });
+      assert.deepEqual(ranked.map((i) => i.repoFullName), ['acme/fit', 'acme/weak0']);
+      assert.equal(urls.length, 2);
+      assert.ok(urls.every((u) => !u.includes('discord')));
+      assert.deepEqual(
+        [ranked[0].createdAt, ranked[0].ownerType, ranked[0].fastStars],
+        ['2026-12-22T00:00:00Z', 'Organization', true],
+      );
+
+      assert.equal(validateRadarConfig({
+        schemaVersion: 1, rankBy: 'stars', profiles: [{ id: 'p1', label: 'P1', topics: ['sqlite'] }],
+      }).ok, false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('supports CLI radar config validate and radar scan --fixture --dry-run --json, and blocks escaping fixture with exit 21', () => {
     const validateRes = runCli(['radar', 'config', 'validate', '--json']);
     assert.equal(validateRes.status, 0, validateRes.stderr);
