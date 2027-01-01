@@ -96,7 +96,7 @@ function mentions(text: string, term: string): boolean {
 }
 
 function repoText(raw: RadarRepoRaw): string {
-  return [raw.full_name, raw.description ?? '', ...(raw.topics ?? [])].join(' ').toLowerCase();
+  return [raw.full_name, raw.description ?? '', ...(raw.topics ?? []).slice(0, 10)].join(' ').toLowerCase();
 }
 
 function isFastStars(raw: RadarRepoRaw, nowMs: number): boolean {

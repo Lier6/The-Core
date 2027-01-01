@@ -438,6 +438,60 @@ describe('Weekly Hot-Repo Radar (zero-dep, read-only, fail-closed)', () => {
     }
   });
 
+  it('caps relevance matching to the first 10 topics and flags fastStars only within 90 days at >=100 stars/day', async () => {
+    const root = makeTempRoot();
+    const nowMs = Date.parse('2026-12-23T00:00:00Z');
+    const repo = (name: string, stars: number, description: string, extra: Record<string, unknown> = {}) => ({
+      full_name: `acme/${name}`,
+      html_url: `https://github.com/acme/${name}`,
+      description,
+      stargazers_count: stars,
+      topics: ['sqlite'],
+      pushed_at: '2026-12-21T00:00:00Z',
+      ...extra,
+    });
+    const first = [
+      repo('overflow', 60_000, 'database', {
+        topics: ['sqlite', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10', 'discord-bot'],
+      }),
+      ...Array.from({ length: 49 }, (_, n) => repo(`weak${n}`, 50_000 - n, 'database')),
+    ];
+    const second = [
+      repo('old-popular', 20_000, 'Discord bot on sqlite', {
+        created_at: '2026-09-01T00:00:00Z', owner: { type: 'User' },
+      }),
+      repo('young-slow', 500, 'Discord bot on sqlite', {
+        created_at: '2026-12-13T00:00:00Z', owner: { type: 'Organization' },
+      }),
+      repo('young-fast', 150, 'Discord bot on sqlite', {
+        created_at: '2026-12-22T00:00:00Z',
+      }),
+    ];
+    const urls: string[] = [];
+    const fetchImpl: RadarFetchLike = async (url) => {
+      urls.push(url);
+      const items = new URL(url).searchParams.get('page') === '1' ? first : second;
+      return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify({ items }) };
+    };
+    const configPath = path.join(root, 'config', 'rank-cap.json');
+    fs.writeFileSync(configPath, JSON.stringify({
+      schemaVersion: 1,
+      fetchReadme: false,
+      rankBy: 'relevance',
+      profiles: [{ id: 'p1', label: 'P1', topics: ['sqlite'], keywords: ['discord-bot'] }],
+    }));
+    try {
+      const items = (await scanHotRepos({ rootDir: root, configPath, limit: 3, noState: true, nowMs, env: {}, fetchImpl })).items;
+      assert.equal(urls.length, 2);
+      assert.deepEqual(items.map((i) => i.repoFullName), ['acme/old-popular', 'acme/young-slow', 'acme/young-fast']);
+      assert.deepEqual([items[0].createdAt, items[0].ownerType, items[0].fastStars], ['2026-09-01T00:00:00Z', 'User', false]);
+      assert.deepEqual([items[1].createdAt, items[1].ownerType, items[1].fastStars], ['2026-12-13T00:00:00Z', 'Organization', false]);
+      assert.deepEqual([items[2].createdAt, items[2].ownerType, items[2].fastStars], ['2026-12-22T00:00:00Z', null, true]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('supports CLI radar config validate and radar scan --fixture --dry-run --json, and blocks escaping fixture with exit 21', () => {
     const validateRes = runCli(['radar', 'config', 'validate', '--json']);
     assert.equal(validateRes.status, 0, validateRes.stderr);
