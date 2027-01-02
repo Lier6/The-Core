@@ -80,7 +80,13 @@ node bin/the-core.ts learning lock port-conflict-fix --json
 
 ## Bước 4 — Ghép cặp với `the Assistant` (Tùy chọn)
 
-Muốn điều khiển từ xa qua Discord kèm thẻ duyệt an toàn? Xem [hướng dẫn cài the Assistant](https://github.com/Lier6/The-Assistant/blob/main/docs/SETUP.vi.md) — script `deploy/install-linux.sh` sẽ tự sync bản runtime của `the-core` từ `~/apps/the-core` sang `/opt/the-core` mà không đụng repo gốc của bạn.
+Muốn điều khiển từ xa qua Discord kèm thẻ duyệt an toàn? Chạy lệnh cài của the Assistant. Lệnh dùng lại thư mục này nếu nó là `~/apps/the-core`, giữ nguyên file định tuyến và bài học của bạn:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Lier6/The-Assistant/main/install.sh | bash
+```
+
+Chi tiết: [hướng dẫn cài the Assistant](https://github.com/Lier6/The-Assistant/blob/main/docs/SETUP.vi.md).
 
 ---
 

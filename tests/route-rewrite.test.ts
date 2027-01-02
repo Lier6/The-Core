@@ -694,7 +694,7 @@ describe('auto classifier: rewrite / redo / port intent', () => {
     assert.equal(cls.ambiguous, true);
   });
 
-  it('locks the 3-example preset routing table in README.md', () => {
+  it('locks the 3-example preset routing table in docs/ROUTING.md', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'readme-preset-'));
     try {
       const preset = JSON.parse(
@@ -735,8 +735,8 @@ describe('auto classifier: rewrite / redo / port intent', () => {
         return readme.slice(start, end);
       };
       const sections = [
-        exampleSection(['README.md', '### 3 real examples', 'See `groupId`']),
-        exampleSection(['README.vi.md', '### 3 ví dụ chạy thật', 'Xem trường `groupId`']),
+        exampleSection(['docs/ROUTING.md', '## 3 real examples', 'See `groupId`']),
+        exampleSection(['docs/ROUTING.vi.md', '## 3 ví dụ chạy thật', 'Xem trường `groupId`']),
       ];
       const casesOf = (section: string) => {
         const commands = [...section.matchAll(/route auto --prompt "([^"]+)"(?: --provider-headroom (\S+))? --dry-run/g)];

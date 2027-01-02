@@ -80,7 +80,13 @@ node bin/the-core.ts learning lock port-conflict-fix --json
 
 ## Step 4 — Pair With `the Assistant` (Optional)
 
-Want Discord remote control + approval cards? Follow [the Assistant setup guide](https://github.com/Lier6/The-Assistant/blob/main/docs/SETUP.md) — its one-shot `deploy/install-linux.sh` automatically syncs `the-core` from `~/apps/the-core` into `/opt/the-core` without touching your git repo.
+Want Discord remote control + approval cards? Run the Assistant's installer. It reuses this folder when it is `~/apps/the-core`, and keeps your routing file and lessons:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Lier6/The-Assistant/main/install.sh | bash
+```
+
+Details: [the Assistant setup guide](https://github.com/Lier6/The-Assistant/blob/main/docs/SETUP.md).
 
 ---
 
