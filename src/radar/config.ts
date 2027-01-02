@@ -242,6 +242,13 @@ export function validateRadarConfig(raw: unknown): ValidationResult<RadarConfig>
 
   const profiles = validateProfiles(raw.profiles, errors);
 
+  const rankBy = raw.rankBy ?? 'score';
+  if (rankBy !== 'score' && rankBy !== 'relevance') {
+    errors.push('rankBy must be "score" or "relevance".');
+  }
+  const avoidTerms = validateStringList(raw.avoidTerms, 'avoidTerms', null, errors)
+    .map((term) => term.slice(0, 48));
+
   if (errors.length > 0) {
     return { ok: false, errors };
   }
@@ -263,6 +270,8 @@ export function validateRadarConfig(raw: unknown): ValidationResult<RadarConfig>
       seenTtlDays,
       lang,
       profiles,
+      ...(rankBy === 'relevance' ? { rankBy: 'relevance' as const } : {}),
+      ...(avoidTerms.length > 0 ? { avoidTerms } : {}),
     },
   };
 }

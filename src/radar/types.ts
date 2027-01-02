@@ -23,6 +23,10 @@ export interface RadarConfig {
   seenTtlDays: number;
   lang: RadarLang;
   profiles: readonly RadarTopicProfile[];
+  /** `relevance` ranks by how many topics/keywords a repo mentions, then by score. Default `score`. */
+  rankBy?: 'score' | 'relevance';
+  /** Repos mentioning any of these are dropped before the top results are cut. */
+  avoidTerms?: readonly string[];
 }
 
 export interface RadarRepoRaw {
@@ -37,6 +41,7 @@ export interface RadarRepoRaw {
   license?: { spdx_id?: string | null; name?: string | null } | null;
   pushed_at?: string | null;
   created_at?: string | null;
+  owner?: { type?: string | null } | null;
   archived?: boolean;
   fork?: boolean;
 }
@@ -63,6 +68,10 @@ export interface RadarRepoItem {
   license: string | null;
   topics: string[];
   pushedAt: string | null;
+  createdAt: string | null;
+  ownerType: 'Organization' | 'User' | null;
+  /** At most 90 days old and averaging 100+ stars a day. A rough hint: there is no star history. */
+  fastStars: boolean;
   matchedProfiles: string[];
   score: number;
   signals: string[];
