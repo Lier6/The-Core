@@ -113,6 +113,8 @@ node bin/the-core.ts radar scan [--dry-run] --json
 
 `radar scan` xét repo viết bằng mọi ngôn ngữ (muốn giới hạn thì thêm `languages` vào profile) và tự lật tối đa 3 trang kết quả GitHub khi trang đầu không đủ repo mới.
 
+Config radar có thêm hai tuỳ chọn, mặc định tắt: `"rankBy": "relevance"` xếp theo số chủ đề/từ khoá repo nhắc tới (tên, mô tả, topics) trước khi cắt kết quả; `"avoidTerms": [...]` loại repo nhắc tới các từ đó. Mỗi repo trả về có `createdAt`, `ownerType` và `fastStars` (tối đa 90 ngày tuổi, trung bình từ 100 sao/ngày; chỉ là ước lượng vì không có lịch sử sao).
+
 Skill tự sinh có mô tả = chủ đề + tiêu đề bài học (tối đa 240 ký tự) và chỉ ghi ID bài học nguồn, không lặp tiêu đề. Đề xuất đang chờ được viết lại khi mô tả đổi; đã duyệt hoặc từ chối thì giữ nguyên.
 
 **Kiểm tra và bàn giao**
